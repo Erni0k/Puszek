@@ -1,0 +1,19 @@
+services:
+  puszek:
+    build: .
+    image: puszek:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      CONFIG_PATH: /app/config.yaml
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./data:/app/data
+      - ./config.yaml:/app/config.yaml:ro
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # No ports: the bot only makes outbound connections to Discord.
