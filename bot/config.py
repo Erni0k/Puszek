@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
 from pydantic import (
@@ -76,6 +77,8 @@ class ChannelsConfig(_Strict):
     bot_errors: PositiveInt | None = None
     # Anti-raid and anti-nuke alerts for the board (falls back to mod_log)
     alerts: PositiveInt | None = None
+    # Event announcements with the sign-up button (falls back to announcements)
+    events: PositiveInt | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -425,6 +428,21 @@ class BotConfig(_Strict):
     onboarding: OnboardingConfig = Field(default_factory=OnboardingConfig)
     automod: AutomodConfig = Field(default_factory=AutomodConfig)
     antiraid: AntiraidConfig = Field(default_factory=AntiraidConfig)
+    # IANA time zone for dates typed in commands (events, scheduled announcements)
+    timezone: str = "Europe/Warsaw"
+
+    @field_validator("timezone")
+    @classmethod
+    def _valid_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("unknown time zone") from None
+        return value
+
+    @property
+    def tz(self) -> ZoneInfo:
+        return ZoneInfo(self.timezone)
 
 
 class ConfigError(Exception):
