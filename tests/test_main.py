@@ -54,7 +54,10 @@ def test_intents_are_minimal(bot) -> None:
     expected = discord.Intents.none()
     expected.guilds = True
     expected.members = True
+    expected.guild_messages = True
     expected.message_content = True
+    expected.webhooks = True
+    expected.integrations = True
     assert bot.intents == expected
 
 

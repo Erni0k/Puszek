@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 from unittest.mock import AsyncMock, MagicMock
 
 import discord
@@ -155,6 +156,13 @@ async def test_modlog_sends_escaped_embed_without_mentions() -> None:
     assert kwargs["allowed_mentions"].everyone is False
     assert kwargs["allowed_mentions"].users is False
     assert kwargs["allowed_mentions"].roles is False
+
+
+async def test_modlog_attaches_file() -> None:
+    channel = make_text_channel()
+    file = discord.File(io.BytesIO(b"text"), filename="log.txt")
+    await make_modlog(channel).send(LogChannel.MESSAGE, title="Bulk delete", file=file)
+    assert channel.send.await_args.kwargs["file"] is file
 
 
 async def test_modlog_skips_unset_or_foreign_channel() -> None:
