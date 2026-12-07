@@ -15,6 +15,8 @@ Each module is a separate cog in `bot/cogs/` with its own migration and tests.
 | logging | Message, member and server logs with audit log actors; events stored for 90 days. Replaces Carl-bot logging. |
 | moderation | Warn, timeout, kick, (temporary) ban, softban with numbered cases, notes and history; warning escalation; purge, slowmode, channel lock and server lockdown. Replaces MEE6 and Carl-bot moderation. |
 | automod | Spam (rate, duplicates, emoji, caps), phishing domains, invites, compromised accounts, dangerous attachments and pasted secrets; syncs Discord AutoMod rules, which stay the first layer. Replaces MEE6 and Carl-bot automod. |
+| events | Club events as Discord scheduled events with a sign-up button, DM reminders 24 h and 1 h before (restart-safe), weekly repeats, check-in during the event and a CSV attendance export for the board. |
+| announcements | `/announce` with a form, ephemeral preview, one optional role ping and scheduling; button polls (optionally anonymous) with results after closing. |
 | antiraid | Join spike lockdown, anti-nuke limits on destructive actions, alerts for new bots, webhooks and Administrator grants, daily structure backups with owner-only restore. |
 
 ## P1 - required for launch
@@ -28,8 +30,6 @@ Each module is a separate cog in `bot/cogs/` with its own migration and tests.
 
 | Module | Description |
 | --- | --- |
-| events | Club events: create, announce, RSVP, reminders. |
-| announcements | Announcements and polls. |
 | tickets | Support tickets in private threads. |
 | news | Security news and CVE feeds (RSS) posted to a channel. |
 | knowledge | Knowledge base with tags (`/tag`). |
