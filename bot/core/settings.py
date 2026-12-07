@@ -69,8 +69,16 @@ def _build_specs() -> dict[str, SettingSpec]:
     specs = [
         *_section_specs("channels", ChannelsConfig, SettingType.CHANNEL, nullable=True),
         SettingSpec("roles.member", SettingType.ROLE, "Role given after accepting the rules", True),
+        SettingSpec("roles.newcomer", SettingType.ROLE, "Role for quarantined new accounts", True),
         *_section_specs("thresholds", ThresholdsConfig, SettingType.INT, nullable=False),
         *_section_specs("messages", MessagesConfig, SettingType.TEXT, nullable=False),
+        SettingSpec(
+            "onboarding.quarantine_days",
+            SettingType.INT,
+            "Accounts younger than this many days are quarantined (0 = off)",
+            minimum=0,
+            maximum=365,
+        ),
     ]
     return {spec.key: spec for spec in specs}
 

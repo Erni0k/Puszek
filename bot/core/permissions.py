@@ -134,13 +134,13 @@ def ensure_can_act_on(
         raise UserFacingError(problem)
 
 
-def role_assignment_problem(
-    role: discord.Role, actor: discord.Member, bot_member: discord.Member
-) -> str | None:
-    """Why ``role`` may not be configured for the bot to hand out, or ``None``.
+def bot_role_problem(role: discord.Role, bot_member: discord.Member) -> str | None:
+    """Why the bot may not hand out ``role`` on its own, or ``None``.
 
-    Prevents using bot settings to grant a role above the actor's own, a managed
-    (integration) role, ``@everyone`` or any role with elevated permissions.
+    Checked when a member asks for a role (panels, onboarding): ``@everyone``, managed
+    (integration) roles, roles with elevated permissions and roles at or above the
+    bot's highest role are refused. Permissions can change after a role was configured,
+    so callers check again on every assignment.
     """
     if role.is_default():
         return "@everyone cannot be used here."
@@ -148,8 +148,35 @@ def role_assignment_problem(
         return "Roles managed by an integration cannot be used here."
     if role.permissions.value & ELEVATED_PERMISSIONS.value:
         return "This role has elevated permissions and cannot be used here."
-    if not _is_owner(actor) and role >= actor.top_role:
-        return "The role must be below your highest role."
     if role >= bot_member.top_role:
         return "The role must be below the bot's highest role."
     return None
+
+
+def role_assignment_problem(
+    role: discord.Role, actor: discord.Member, bot_member: discord.Member
+) -> str | None:
+    """Why ``role`` may not be configured for the bot to hand out, or ``None``.
+
+    Like :func:`bot_role_problem`, plus the role must be below the actor's own highest
+    role (unless the actor is the server owner).
+    """
+    if role.is_default() or role.managed or role.permissions.value & ELEVATED_PERMISSIONS.value:
+        return bot_role_problem(role, bot_member)
+    if not _is_owner(actor) and role >= actor.top_role:
+        return "The role must be below your highest role."
+    return bot_role_problem(role, bot_member)
+
+
+def reserved_role_ids(bot: PuszekBot) -> set[int]:
+    """Roles that must never be self-assignable: staff roles, the member role and the
+    newcomer (quarantine) role. Staff levels come from role IDs, so handing out a staff
+    role would grant staff commands; the other two would bypass onboarding.
+    """
+    roles = bot.config.roles
+    ids = {*roles.board, *roles.moderators}
+    for key in ("roles.member", "roles.newcomer"):
+        value = bot.settings_store.get(key)
+        if value is not None:
+            ids.add(int(value))
+    return ids

@@ -35,10 +35,10 @@ are implemented.
 | Permission | Needed by |
 | --- | --- |
 | View Channels, Send Messages, Embed Links, Read Message History | all |
-| Manage Roles | onboarding, self-roles (the bot's role must be above the roles it assigns) |
+| Manage Roles | onboarding, role panels (the bot's role must be above the roles it assigns) |
 | Moderate Members, Kick Members, Ban Members | moderation, automod, anti-raid |
 | Manage Messages | moderation (`/purge`), automod, starboard |
-| Manage Channels, Manage Roles | moderation (`/slowmode`, `/lock`, `/lockdown`), onboarding, self-roles |
+| Manage Channels, Manage Roles | moderation (`/slowmode`, `/lock`, `/lockdown`) |
 | Add Reactions, Create Public Threads, Create Private Threads, Send Messages in Threads | moderation (`/lock` and `/lockdown` can only deny permissions the bot has) |
 | View Audit Log | logging, anti-nuke |
 | Create Private Threads, Manage Threads, Send Messages in Threads | tickets |
@@ -65,8 +65,9 @@ Two files, both ignored by git:
 - `config.yaml` - channel IDs (including log channels), board and moderator roles,
   thresholds, cooldowns and the outgoing HTTP domain allowlist. Copy from
   [config.example.yaml](config.example.yaml). Unknown keys and invalid IDs are rejected at
-  startup. Channels, the member role, thresholds and messages can be changed at runtime by
-  admins with `/config set`; staff roles, cooldowns and HTTP settings only in this file.
+  startup. Channels, the member and newcomer roles, thresholds, messages and
+  `onboarding.quarantine_days` can be changed at runtime by admins with `/config set`;
+  staff roles, cooldowns and HTTP settings only in this file.
 
 ### Log channels
 
@@ -154,6 +155,71 @@ Other modules can trigger a lockdown through the service:
 
 The settings above are read from `config.yaml` at startup. The old
 `thresholds.warns_before_timeout` key is still accepted but ignored.
+
+### Onboarding
+
+Replaces the MEE6 and Carl-bot welcome messages. There is no email verification.
+
+1. **Roles.** Create a member role (e.g. *Członek*) and a newcomer role (e.g. *Nowy*) below
+   the bot's role, without elevated permissions. Give `@everyone` only the rules channel,
+   give the member role the normal channels and give the newcomer role a reduced set (for
+   example a read-only welcome channel). Set them with `/config set roles.member @Członek`
+   and `/config set roles.newcomer @Nowy` (or under `roles` in `config.yaml`).
+2. **Channels.** `channels.welcome` gets the welcome message; `channels.rules` is where
+   `/rules post` posts by default and what `{rules}` links to.
+3. **Welcome message.** `messages.welcome` (also `/config set messages.welcome ...`) with
+   the placeholders `{member}` (mention), `{name}` (display name), `{server}` and
+   `{rules}`. Only the new member is pinged, whatever the template contains.
+4. **Rules.** Set `onboarding.rules_title`, `onboarding.rules_text` and
+   `onboarding.accept_label` in `config.yaml`, then run `/rules post [channel]` (admin).
+   The button keeps working after restarts; posting again simply adds a new message.
+5. **Form (optional).** `onboarding.survey` holds up to 5 questions (e.g. field of study,
+   year, experience level); each is a select menu whose options map to roles. After
+   accepting the rules the member gets the form; the chosen option's role is given and the
+   other options' roles of that question are removed. Clicking the button again reopens
+   the form. Leave the list empty to skip it. See the example in
+   [config.example.yaml](config.example.yaml).
+6. **Quarantine.** Accounts younger than `onboarding.quarantine_days` (default 7; `0` turns
+   it off; also `/config set onboarding.quarantine_days`) get the newcomer role when they
+   join and a "New account quarantined" entry in `channels.member_log`. If they accept the
+   rules, they get the member role automatically once the account is old enough (a task
+   checks every 5 minutes). Moderators can end it early with `/onboarding release member`.
+
+| Command | Level | What it does |
+| --- | --- | --- |
+| `/rules post [channel]` | admin | Post the rules with the accept button |
+| `/onboarding release member` | moderator | End a member's quarantine now |
+
+Roles handed out by onboarding are checked on every use: the bot refuses roles with
+elevated permissions, managed roles and roles at or above its own, and never hands out
+staff roles through the form.
+
+### Role panels
+
+Self-assignable roles with buttons or a select menu (replaces Carl-bot reaction roles; see
+[docs/MIGRATION.md](docs/MIGRATION.md)). All panel commands need the **admin** level.
+
+| Command | What it does |
+| --- | --- |
+| `/roles panel create name title [description] [style] [exclusive]` | Create a panel; `style` is `buttons` or `select`; `exclusive` allows only one role of the panel at a time |
+| `/roles panel add panel role [label] [emoji] [description]` | Add a role (at most 25 per panel) |
+| `/roles panel remove panel role` | Remove a role |
+| `/roles panel post panel [channel]` | Post the panel; posting again moves it and deletes the old message |
+| `/roles panel list` | List panels and where they are posted |
+| `/roles panel delete panel` | Delete a panel and its message |
+
+Adding or removing a role updates a posted panel in place. Clicking a button toggles the
+role; picking options in a select menu toggles each picked role. Replies are ephemeral and
+clicks are limited by `cooldowns.button_*` plus `cooldowns.role_toggle_rate` per
+`cooldowns.role_toggle_per_seconds` (3 per 10 s by default).
+
+Only roles below the bot's (and your own) highest role can be added. Roles with
+Administrator, Manage Server, Manage Roles, Manage Channels, Ban Members, Kick Members,
+Manage Webhooks or other elevated permissions, managed roles, staff roles
+(`roles.board`, `roles.moderators`), the member role and the newcomer role are refused.
+These checks run again on every click, and the panel, its message and the role in each
+button or option are verified against the database, so a modified client cannot get a
+role the panel does not offer. Panels keep working after restarts.
 
 Staff levels: members with a `roles.board` role (and the server owner) are **admin**
 (`/config`, `/module`); members with a `roles.moderators` role are **moderator**.

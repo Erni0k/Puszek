@@ -22,6 +22,8 @@ roles:
   moderators: []
   # Role given after accepting the rules
   member: null
+  # Role for accounts younger than onboarding.quarantine_days (restricted channels)
+  newcomer: null
 
 thresholds:
   raid_join_count: 10
@@ -31,6 +33,8 @@ thresholds:
   max_mentions_per_message: 5
 
 messages:
+  # Posted in channels.welcome when someone joins. Placeholders: {member} (mention),
+  # {name} (display name), {server} (server name), {rules} (rules channel mention).
   welcome: "Welcome to the server, {member}!"
 
 # Per-user rate limits: at most <rate> uses per <per_seconds> seconds
@@ -39,6 +43,9 @@ cooldowns:
   command_per_seconds: 10
   button_rate: 5
   button_per_seconds: 5
+  # Extra limit for role panel clicks
+  role_toggle_rate: 3
+  role_toggle_per_seconds: 10
 
 # Logging module (message, member and server logs)
 logging:
@@ -66,6 +73,52 @@ moderation:
   appeal_message: >-
     If you think this was a mistake, you can appeal by opening a ticket on the
     server, or by contacting a board member if you cannot access it.
+
+# Onboarding module (welcome message, rules, form, quarantine)
+onboarding:
+  # Accounts younger than this many days get roles.newcomer instead of roles.member
+  # until they are old enough. 0 turns quarantine off.
+  quarantine_days: 7
+  # Posted by /rules post with the accept button
+  rules_title: "Server rules"
+  rules_text: |-
+    1. Be respectful.
+    2. No spam or advertising.
+    3. Only test systems you are allowed to test.
+    4. Follow the Discord Terms of Service.
+  accept_label: "I accept"
+  # Form shown after accepting the rules: at most 5 questions, each a select menu.
+  # The chosen option's role is given and the roles of the other options are removed.
+  # Leave the list empty to skip the form. Replace the role IDs with your own.
+  survey_title: "Tell us about yourself"
+  survey: []
+  # Example:
+  # survey:
+  #   - label: "Field of study"
+  #     options:
+  #       - label: "Computer Science"
+  #         role: 100000000000000001
+  #       - label: "Cybersecurity"
+  #         role: 100000000000000002
+  #       - label: "Other"
+  #         role: 100000000000000003
+  #   - label: "Year of study"
+  #     options:
+  #       - label: "1st year"
+  #         role: 100000000000000011
+  #       - label: "2nd year"
+  #         role: 100000000000000012
+  #       - label: "3rd year or later"
+  #         role: 100000000000000013
+  #   - label: "Experience level"
+  #     required: false
+  #     options:
+  #       - label: "Beginner"
+  #         role: 100000000000000021
+  #       - label: "Intermediate"
+  #         role: 100000000000000022
+  #       - label: "Advanced"
+  #         role: 100000000000000023
 
 # Outgoing HTTP: HTTPS only, to these hosts only.
 # "example.com" matches that host; "*.example.com" matches its subdomains.
