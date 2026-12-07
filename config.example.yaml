@@ -14,6 +14,8 @@ channels:
   server_log: null
   # Unexpected errors (no tokens or personal data)
   bot_errors: null
+  # Anti-raid and anti-nuke alerts for the board (falls back to mod_log when null)
+  alerts: null
 
 roles:
   # Club board: admin level (/config, /module). Only editable here, not with /config.
@@ -25,11 +27,15 @@ roles:
   # Role for accounts younger than onboarding.quarantine_days (restricted channels)
   newcomer: null
 
+# Also editable with /config set. See the README for how to tune them.
 thresholds:
+  # Anti-raid: this many joins within the window lock the server down
   raid_join_count: 10
   raid_join_window_seconds: 60
+  # Automod: more than spam_message_count messages within the window is spam
   spam_message_count: 6
   spam_window_seconds: 8
+  # Limit of the Discord AutoMod mention rule (automod.native.mention_spam)
   max_mentions_per_message: 5
 
 messages:
@@ -120,8 +126,66 @@ onboarding:
   #       - label: "Advanced"
   #         role: 100000000000000023
 
+# Automod module (spam, links, invites, attachments, secrets). Staff (roles.board,
+# roles.moderators) and the server owner are never checked.
+automod:
+  # Rules of Discord's built-in AutoMod kept in sync by the bot (needs Manage Server).
+  # Use /automod sync after changing them; they are also synced on startup.
+  native:
+    enabled: false
+    blocked_words: []          # Discord syntax: "word", "*word*", "word*"
+    allowed_words: []
+    presets: []                # profanity, sexual_content, slurs
+    mention_spam: true         # limit: thresholds.max_mentions_per_message
+    mention_raid_protection: true
+    spam: true
+  # Channel or category IDs where automod does nothing (also exempt in Discord AutoMod)
+  exempt_channels: []
+  # Spam (the message rate limit is under thresholds)
+  duplicate_count: 3           # same text this many times...
+  duplicate_window_seconds: 30 # ...within this many seconds
+  max_emoji: 15
+  caps_percent: 70             # share of upper-case letters...
+  caps_min_letters: 15         # ...in messages with at least this many letters
+  strikes_before_timeout: 2    # emoji/caps messages within 10 min before a timeout
+  spam_timeout_minutes: 10
+  # Phishing domains (only the domain is checked; links are never opened).
+  # The list's host must be in http.allowed_domains.
+  phishing_list_url: "https://raw.githubusercontent.com/nikolaischunk/discord-phishing-links/main/txt/domain-list.txt"
+  phishing_refresh_hours: 6
+  phishing_timeout_minutes: 60
+  blocked_domains: []          # extra domains to block (subdomains included)
+  allowed_domains: []          # never blocked, even if on the list
+  # Invites to other servers
+  block_invites: true
+  allowed_invite_guilds: []    # server IDs whose invites are allowed
+  allowed_invite_codes: []     # e.g. ["abc123"]
+  # Compromised accounts: the same message with a link in N channels within the window
+  compromised_channel_count: 3
+  compromised_window_seconds: 10
+  compromised_timeout_minutes: 60
+  # Attachments
+  blocked_extensions: [".exe", ".scr", ".bat", ".ps1", ".vbs", ".js", ".msi", ".lnk"]
+  attachment_channels: []      # channels where these files are allowed
+  # Tokens, API keys and login:password pairs are deleted and the author gets a DM
+  detect_secrets: true
+
+# Anti-raid and anti-nuke module
+antiraid:
+  auto_lockdown: true          # lockdown when thresholds.raid_join_* is reached
+  ping_board: true             # ping roles.board in alerts
+  # Anti-nuke: channel/role deletions and bans per person within the window
+  nuke_action_limit: 5
+  nuke_window_seconds: 60
+  trusted_ids: []              # user and bot IDs exempt from anti-nuke
+  # Daily structure backup (channels, roles, permissions)
+  backup_dir: data/backups
+  backup_keep: 14
+  backup_hour_utc: 3
+
 # Outgoing HTTP: HTTPS only, to these hosts only.
 # "example.com" matches that host; "*.example.com" matches its subdomains.
 http:
-  allowed_domains: []
+  # raw.githubusercontent.com: automod phishing domain list
+  allowed_domains: ["raw.githubusercontent.com"]
   max_response_bytes: 2000000
