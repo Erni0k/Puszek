@@ -8,6 +8,14 @@ from collections.abc import Iterable
 REDACTED = "[REDACTED]"
 
 
+def redact(text: str, secrets: Iterable[str]) -> str:
+    """Replace every non-empty secret in ``text`` with a placeholder."""
+    for secret in secrets:
+        if secret:
+            text = text.replace(secret, REDACTED)
+    return text
+
+
 class SecretRedactingFilter(logging.Filter):
     """Replaces known secret values in log records before they are emitted."""
 

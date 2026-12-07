@@ -9,7 +9,9 @@ Each module is a separate cog in `bot/cogs/` with its own migration and tests.
 
 | Module | Description |
 | --- | --- |
+| core | Database, staff levels, cooldowns, error handler, ModLog, embeds, HTTP client |
 | system | `/ping`, `/status` (version, uptime, latency) |
+| admin | `/config` (view, set, reset) and `/module` (list, enable, disable); admin level only |
 
 ## P1 - required for launch
 
@@ -19,7 +21,6 @@ Each module is a separate cog in `bot/cogs/` with its own migration and tests.
 | moderation | Warn, timeout, kick, ban with a case system (numbered cases, reasons, history per user). |
 | logging | Logs and audit: message edits/deletes, joins/leaves, role and moderation changes to log channels. |
 | self-roles | Self-assignable roles via buttons or select menus. |
-| admin | Bot administration: `/config` (view and change settings) and `/module` (enable or disable modules). Board only. |
 
 ## P2
 
