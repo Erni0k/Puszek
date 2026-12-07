@@ -104,7 +104,14 @@ class ThresholdsConfig(_Strict):
     spam_message_count: PositiveInt = 6
     spam_window_seconds: PositiveInt = 8
     max_mentions_per_message: PositiveInt = 5
-    warns_before_timeout: PositiveInt = 3
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_legacy_keys(cls, data: Any) -> Any:
+        # Replaced by ``moderation.escalation``; still accepted so old configs stay valid.
+        if isinstance(data, dict) and "warns_before_timeout" in data:
+            data = {k: v for k, v in data.items() if k != "warns_before_timeout"}
+        return data
 
 
 class MessagesConfig(_Strict):
@@ -152,6 +159,60 @@ class LoggingConfig(_Strict):
     retention_days: PositiveInt = 90
 
 
+# Discord limits: timeouts last at most 28 days.
+MAX_TIMEOUT_MINUTES = 28 * 24 * 60
+
+
+class EscalationStep(_Strict):
+    """Action taken automatically once a member has ``warns`` warnings in the window."""
+
+    warns: PositiveInt
+    action: Literal["timeout", "kick", "ban"]
+    # Timeout length (required for timeouts) or ban length (empty means permanent).
+    duration_minutes: PositiveInt | None = None
+
+    @model_validator(mode="after")
+    def _check_duration(self) -> EscalationStep:
+        if self.action == "timeout":
+            if self.duration_minutes is None:
+                raise ValueError("a timeout step needs duration_minutes")
+            if self.duration_minutes > MAX_TIMEOUT_MINUTES:
+                raise ValueError(f"timeouts last at most {MAX_TIMEOUT_MINUTES} minutes")
+        if self.action == "kick" and self.duration_minutes is not None:
+            raise ValueError("a kick step takes no duration_minutes")
+        return self
+
+
+def _default_escalation() -> list[EscalationStep]:
+    return [
+        EscalationStep(warns=3, action="timeout", duration_minutes=60),
+        EscalationStep(warns=5, action="kick"),
+    ]
+
+
+class ModerationConfig(_Strict):
+    """Moderation module: warning escalation and the text sent to punished members."""
+
+    escalation_window_days: PositiveInt = 30
+    escalation: list[EscalationStep] = Field(default_factory=_default_escalation)
+    appeal_message: str = Field(
+        default=(
+            "If you think this was a mistake, you can appeal by opening a ticket on the "
+            "server, or by contacting a board member if you cannot access it."
+        ),
+        min_length=1,
+        max_length=1000,
+    )
+
+    @field_validator("escalation")
+    @classmethod
+    def _unique_sorted_steps(cls, value: list[EscalationStep]) -> list[EscalationStep]:
+        counts = [step.warns for step in value]
+        if len(counts) != len(set(counts)):
+            raise ValueError("each escalation step needs a different warns value")
+        return sorted(value, key=lambda step: step.warns)
+
+
 class BotConfig(_Strict):
     """Server layout loaded from ``config.yaml``."""
 
@@ -162,6 +223,7 @@ class BotConfig(_Strict):
     cooldowns: CooldownsConfig = Field(default_factory=CooldownsConfig)
     http: HttpConfig = Field(default_factory=HttpConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
+    moderation: ModerationConfig = Field(default_factory=ModerationConfig)
 
 
 class ConfigError(Exception):
