@@ -13,13 +13,13 @@ Each module is a separate cog in `bot/cogs/` with its own migration and tests.
 | system | `/ping`, `/status` (version, uptime, latency) |
 | admin | `/config` (view, set, reset) and `/module` (list, enable, disable); admin level only |
 | logging | Message, member and server logs with audit log actors; events stored for 90 days. Replaces Carl-bot logging. |
+| moderation | Warn, timeout, kick, (temporary) ban, softban with numbered cases, notes and history; warning escalation; purge, slowmode, channel lock and server lockdown. Replaces MEE6 and Carl-bot moderation. |
 
 ## P1 - required for launch
 
 | Module | Description |
 | --- | --- |
 | onboarding | Rules acceptance with a button that grants the member role. No email verification. |
-| moderation | Warn, timeout, kick, ban with a case system (numbered cases, reasons, history per user). |
 | self-roles | Self-assignable roles via buttons or select menus. |
 
 ## P2

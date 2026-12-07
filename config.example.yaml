@@ -29,7 +29,6 @@ thresholds:
   spam_message_count: 6
   spam_window_seconds: 8
   max_mentions_per_message: 5
-  warns_before_timeout: 3
 
 messages:
   welcome: "Welcome to the server, {member}!"
@@ -49,6 +48,24 @@ logging:
   ignored_channels: []
   # Stored log events older than this are deleted
   retention_days: 90
+
+# Moderation module
+moderation:
+  # Warnings older than this many days do not count towards escalation
+  escalation_window_days: 30
+  # Applied after each warning: the step with the highest "warns" value that the
+  # member's warning count has reached. action: timeout (needs duration_minutes),
+  # kick, or ban (duration_minutes is optional; without it the ban is permanent).
+  escalation:
+    - warns: 3
+      action: timeout
+      duration_minutes: 60
+    - warns: 5
+      action: kick
+  # Added to the DM sent to warned, timed out, kicked and banned members
+  appeal_message: >-
+    If you think this was a mistake, you can appeal by opening a ticket on the
+    server, or by contacting a board member if you cannot access it.
 
 # Outgoing HTTP: HTTPS only, to these hosts only.
 # "example.com" matches that host; "*.example.com" matches its subdomains.
