@@ -94,6 +94,8 @@ class RolesConfig(_Strict):
     board: list[PositiveInt] = Field(default_factory=list)
     moderators: list[PositiveInt] = Field(default_factory=list)
     member: PositiveInt | None = None
+    # Given to accounts younger than ``onboarding.quarantine_days`` until they are old enough
+    newcomer: PositiveInt | None = None
 
 
 class ThresholdsConfig(_Strict):
@@ -127,6 +129,9 @@ class CooldownsConfig(_Strict):
     command_per_seconds: PositiveInt = 10
     button_rate: PositiveInt = 5
     button_per_seconds: PositiveInt = 5
+    # Extra limit for toggling roles on role panels
+    role_toggle_rate: PositiveInt = 3
+    role_toggle_per_seconds: PositiveInt = 10
 
 
 _DOMAIN_RE = re.compile(r"^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
@@ -213,6 +218,56 @@ class ModerationConfig(_Strict):
         return sorted(value, key=lambda step: step.warns)
 
 
+# Discord limits for modals: at most 5 components, label text up to 45 characters.
+MAX_SURVEY_QUESTIONS = 5
+
+
+class SurveyOption(_Strict):
+    """One answer of a survey question and the role it gives."""
+
+    label: str = Field(min_length=1, max_length=100)
+    role: PositiveInt
+    description: str | None = Field(default=None, max_length=100)
+
+
+class SurveyQuestion(_Strict):
+    """A select menu in the onboarding form. The chosen option's role is assigned and
+    the roles of the other options of this question are removed."""
+
+    label: str = Field(min_length=1, max_length=45)
+    description: str | None = Field(default=None, max_length=100)
+    required: bool = True
+    options: list[SurveyOption] = Field(min_length=1, max_length=25)
+
+    @field_validator("options")
+    @classmethod
+    def _unique_roles(cls, value: list[SurveyOption]) -> list[SurveyOption]:
+        roles = [option.role for option in value]
+        if len(roles) != len(set(roles)):
+            raise ValueError("each option of a question needs a different role")
+        return value
+
+
+_DEFAULT_RULES = (
+    "1. Be respectful.\n"
+    "2. No spam or advertising.\n"
+    "3. Only test systems you are allowed to test.\n"
+    "4. Follow the Discord Terms of Service."
+)
+
+
+class OnboardingConfig(_Strict):
+    """Onboarding module: rules, the form after accepting them and quarantine."""
+
+    # Accounts younger than this many days get ``roles.newcomer``; 0 turns it off
+    quarantine_days: int = Field(default=7, ge=0, le=365)
+    rules_title: str = Field(default="Server rules", min_length=1, max_length=256)
+    rules_text: str = Field(default=_DEFAULT_RULES, min_length=1, max_length=4000)
+    accept_label: str = Field(default="I accept", min_length=1, max_length=80)
+    survey_title: str = Field(default="Tell us about yourself", min_length=1, max_length=45)
+    survey: list[SurveyQuestion] = Field(default_factory=list, max_length=MAX_SURVEY_QUESTIONS)
+
+
 class BotConfig(_Strict):
     """Server layout loaded from ``config.yaml``."""
 
@@ -224,6 +279,7 @@ class BotConfig(_Strict):
     http: HttpConfig = Field(default_factory=HttpConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
     moderation: ModerationConfig = Field(default_factory=ModerationConfig)
+    onboarding: OnboardingConfig = Field(default_factory=OnboardingConfig)
 
 
 class ConfigError(Exception):

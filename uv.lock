@@ -646,7 +646,7 @@ requires-dist = [
     { name = "aiohttp", specifier = ">=3.14.5" },
     { name = "aiosqlite", specifier = ">=0.22.1" },
     { name = "alembic", specifier = ">=1.20.1" },
-    { name = "discord-py", specifier = ">=2.4" },
+    { name = "discord-py", specifier = ">=2.6" },
     { name = "feedparser", specifier = ">=6.0.14" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
     { name = "pyyaml", specifier = ">=6.0.4" },
