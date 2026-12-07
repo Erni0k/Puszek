@@ -56,9 +56,14 @@ Two files, both ignored by git:
   | `LOG_LEVEL` | no | `INFO` |
   | `CONFIG_PATH` | no | `config.yaml` |
 
-- `config.yaml` - channel IDs, board and moderator roles, thresholds. Copy from
+- `config.yaml` - channel IDs (including log channels), board and moderator roles,
+  thresholds, cooldowns and the outgoing HTTP domain allowlist. Copy from
   [config.example.yaml](config.example.yaml). Unknown keys and invalid IDs are rejected at
-  startup.
+  startup. Channels, the member role, thresholds and messages can be changed at runtime by
+  admins with `/config set`; staff roles, cooldowns and HTTP settings only in this file.
+
+Staff levels: members with a `roles.board` role (and the server owner) are **admin**
+(`/config`, `/module`); members with a `roles.moderators` role are **moderator**.
 
 ## Running locally
 
