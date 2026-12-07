@@ -19,8 +19,8 @@ Each module is a separate cog in `bot/cogs/` with its own migration and tests.
 
 | Module | Description |
 | --- | --- |
-| onboarding | Rules acceptance with a button that grants the member role. No email verification. |
-| self-roles | Self-assignable roles via buttons or select menus. |
+| onboarding | Welcome message, rules acceptance with a button that grants the member role, a form that assigns roles (field of study, year, experience) and quarantine of new accounts. No email verification. Replaces MEE6 and Carl-bot welcome messages. |
+| roles | Self-role panels with buttons or select menus. Replaces Carl-bot reaction roles. |
 
 ## P2
 
