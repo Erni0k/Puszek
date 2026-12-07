@@ -17,6 +17,7 @@ import discord
 
 from bot.core.modlog import LogChannel
 from bot.utils.embeds import Colour, Field, Trusted, escape_user_text
+from bot.utils.secrets import redact_secrets
 from bot.utils.time import format_duration
 
 NEW_ACCOUNT_AGE = timedelta(days=7)
@@ -163,8 +164,8 @@ def message_edit_entry(before: discord.Message, after: discord.Message) -> LogEn
         title="Message edited",
         description=Trusted(f"In {channel_ref(after.channel)} · [Jump]({after.jump_url})"),
         fields=(
-            ("Before", before.content or NO_TEXT),
-            ("After", after.content or NO_TEXT),
+            ("Before", redact_secrets(before.content) or NO_TEXT),
+            ("After", redact_secrets(after.content) or NO_TEXT),
         ),
         colour=Colour.WARNING,
         user=after.author,
@@ -185,7 +186,7 @@ def message_delete_entry(message: discord.Message) -> LogEntry:
         kind="message_delete",
         channel=LogChannel.MESSAGE,
         title="Message deleted",
-        description=message.content or NO_TEXT,
+        description=redact_secrets(message.content) or NO_TEXT,
         fields=tuple(fields),
         colour=Colour.ERROR,
         user=message.author,
@@ -196,7 +197,7 @@ def message_delete_entry(message: discord.Message) -> LogEntry:
 
 def transcript_line(message: discord.Message) -> str:
     sent = message.created_at.strftime("%Y-%m-%d %H:%M:%S UTC")
-    line = f"[{sent}] {message.author} ({message.author.id}): {message.content}"
+    line = f"[{sent}] {message.author} ({message.author.id}): {redact_secrets(message.content)}"
     for attachment in attachment_lines(message.attachments):
         line += f"\n    attachment: {attachment}"
     return line

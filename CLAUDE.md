@@ -37,7 +37,8 @@ bot/
   cogs/             one package per module, loaded automatically
   db/base.py        SQLAlchemy Base, engine and session factory
   db/migrations/    Alembic environment; all revisions in versions/
-  utils/            shared helpers (embeds.py: house-style embeds with escaping)
+  utils/            shared helpers (embeds.py: house-style embeds with escaping;
+                    secrets.py: secret detection and redaction)
 tests/              pytest; cog tests in tests/cogs/
 docs/SPEC.md        module list and priorities
 ```

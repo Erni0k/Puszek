@@ -26,6 +26,7 @@ pydantic-settings. Dependencies are managed with [uv](https://docs.astral.sh/uv/
 | `message_content` (privileged) | Automod and message logging |
 | `webhooks` | Logging new webhooks |
 | `integrations` | Logging added and removed integrations |
+| `moderation` | Audit log entries (anti-nuke, security alerts) and bans |
 
 ### Permissions
 
@@ -41,6 +42,8 @@ are implemented.
 | Manage Channels, Manage Roles | moderation (`/slowmode`, `/lock`, `/lockdown`) |
 | Add Reactions, Create Public Threads, Create Private Threads, Send Messages in Threads | moderation (`/lock` and `/lockdown` can only deny permissions the bot has) |
 | View Audit Log | logging, anti-nuke |
+| Manage Roles, Manage Channels | anti-nuke (removing roles), `/backup restore` (recreating roles and channels) |
+| Manage Server | automod: syncing Discord AutoMod rules (only with `automod.native.enabled`); invite lookups do not need it |
 | Create Private Threads, Manage Threads, Send Messages in Threads | tickets |
 | Attach Files | logging (bulk deletions as a `.txt` file), events, polls |
 | Add Reactions, Use External Emojis | events, polls, starboard |
@@ -65,9 +68,12 @@ Two files, both ignored by git:
 - `config.yaml` - channel IDs (including log channels), board and moderator roles,
   thresholds, cooldowns and the outgoing HTTP domain allowlist. Copy from
   [config.example.yaml](config.example.yaml). Unknown keys and invalid IDs are rejected at
-  startup. Channels, the member and newcomer roles, thresholds, messages and
-  `onboarding.quarantine_days` can be changed at runtime by admins with `/config set`;
-  staff roles, cooldowns and HTTP settings only in this file.
+  startup. Channels (including `channels.alerts`), the member and newcomer roles,
+  thresholds, messages and `onboarding.quarantine_days` can be changed at runtime by
+  admins with `/config set`; staff roles, cooldowns and HTTP settings only in this file.
+
+  Outgoing HTTP is limited to `http.allowed_domains`. The default allows only
+  `raw.githubusercontent.com`, used for the automod phishing domain list.
 
 ### Log channels
 
@@ -220,6 +226,123 @@ Manage Webhooks or other elevated permissions, managed roles, staff roles
 These checks run again on every click, and the panel, its message and the role in each
 button or option are verified against the database, so a modified client cannot get a
 role the panel does not offer. Panels keep working after restarts.
+
+### Automod
+
+Replaces the MEE6 and Carl-bot automod. Discord's built-in AutoMod stays the first layer
+(it blocks messages before anyone sees them); Puszek adds the checks Discord cannot do.
+Members with a `roles.board` or `roles.moderators` role, the server owner, bots, webhooks
+and channels (or categories) in `automod.exempt_channels` are never checked. Every action
+is posted to `channels.mod_log`; timeouts go through the moderation module, so they are
+numbered, automatic cases (with the moderation module disabled, messages are still
+deleted but nobody is timed out).
+
+| Check | Trigger (defaults) | Action |
+| --- | --- | --- |
+| Message rate | more than `thresholds.spam_message_count` (6) messages in `thresholds.spam_window_seconds` (8 s) | delete the burst, timeout `spam_timeout_minutes` (10) |
+| Duplicates | the same text `duplicate_count` (3) times in `duplicate_window_seconds` (30 s), case and spacing ignored | delete the copies, timeout (10 min) |
+| Emoji / caps | more than `max_emoji` (15) emoji, or at least `caps_percent` (70%) capitals in a message with `caps_min_letters` (15) letters or more | delete and DM; the `strikes_before_timeout`-th (2nd) such message within 10 minutes also gives a timeout |
+| Compromised account | the same message with a link in `compromised_channel_count` (3) channels within `compromised_window_seconds` (10 s) | delete all copies, timeout `compromised_timeout_minutes` (60) |
+| Phishing link | a link whose domain (or a parent domain) is on the phishing list or in `blocked_domains` | delete, timeout `phishing_timeout_minutes` (60) |
+| Invite | an invite to another server, unless the server is in `allowed_invite_guilds` or the code in `allowed_invite_codes` | delete and DM |
+| Attachment | `.exe .scr .bat .ps1 .vbs .js .msi .lnk` (`blocked_extensions`) outside `attachment_channels` | delete and DM |
+| Secret | Discord tokens, AWS keys, GitHub tokens, `login:password` / `password: ...` pairs, `user:pass@` in URLs | delete and DM asking to rotate it; the content is never logged |
+
+Edited messages are checked again for secrets, phishing links, invites, emoji and caps.
+
+**Links are never opened.** Only the domain of each link is compared with the lists.
+The phishing list is downloaded from `automod.phishing_list_url` (by default the public
+[discord-phishing-links](https://github.com/nikolaischunk/discord-phishing-links) list)
+every `phishing_refresh_hours` (6) through the shared HTTP client, so its host must be in
+`http.allowed_domains` (`raw.githubusercontent.com` is there by default). The last list is
+stored in the database and keeps working when a download fails. Put false positives in
+`automod.allowed_domains`. To decide where an invite leads, the bot asks the Discord API
+about the invite code; if Discord cannot be reached, the invite stays.
+
+**Secrets in logs.** The logging module redacts the same secret patterns from logged
+message edits and deletions, so a pasted token never ends up in `channels.message_log` or
+the database.
+
+**Discord AutoMod sync** (`automod.native`, off by default, needs **Manage Server**): the
+bot creates and updates rules named `Puszek: ...` for `blocked_words` / `allowed_words`,
+Discord's word `presets`, mention spam (limit `thresholds.max_mentions_per_message`, with
+raid protection) and Discord's spam filter. The rules block the message and alert in
+`channels.mod_log`; staff roles and `exempt_channels` are exempt. Rules are synced on
+startup and with `/automod sync`; rules made by hand in the Discord UI are never touched,
+and Puszek rules that are no longer configured are deleted.
+
+| Command | Level | What it does |
+| --- | --- | --- |
+| `/automod status` | moderator | Show the thresholds in use and the phishing list size |
+| `/automod sync` | admin | Sync the Discord AutoMod rules with the config now |
+| `/automod refresh` | admin | Download the phishing list now |
+
+**Tuning.**
+
+- Too many false spam timeouts (e.g. people pasting several short lines): raise
+  `thresholds.spam_message_count` or lower `thresholds.spam_window_seconds` with
+  `/config set` (no restart needed). Raids of fast bots: lower them.
+- Repeated "+1" or "gm" messages getting deleted: raise `duplicate_count` or shorten
+  `duplicate_window_seconds`.
+- Emoji or caps too strict: raise `max_emoji`, `caps_percent` or `caps_min_letters`, or
+  `strikes_before_timeout` to only delete. Set `strikes_before_timeout: 1` for an
+  immediate timeout.
+- Compromised accounts slipping through: lower `compromised_channel_count` to 2 or widen
+  `compromised_window_seconds`.
+- Channels where these checks get in the way (e.g. a meme channel, a malware analysis
+  channel): add them to `exempt_channels` or, for files only, `attachment_channels`.
+- Everything except the `thresholds.*` values is read from `config.yaml` at startup.
+
+### Anti-raid and anti-nuke
+
+Alerts go to `channels.alerts` (or `channels.mod_log` when it is not set) and ping the
+`roles.board` roles (`antiraid.ping_board`); they are the only messages that ping roles.
+Make the board role mentionable (Server Settings -> Roles), since the bot does not get the
+Mention Everyone permission.
+
+- **Join spikes.** `thresholds.raid_join_count` (10) joins within
+  `thresholds.raid_join_window_seconds` (60 s) start a server lockdown through the
+  moderation module (the same as `/lockdown`, so `/unlockdown` ends it) and alert the
+  board with the latest joins. The alert is not repeated for 10 minutes. Set
+  `antiraid.auto_lockdown: false` to only alert.
+- **Anti-nuke.** Channel deletions, role deletions, bans and kicks are counted per person
+  from the audit log. More than `antiraid.nuke_action_limit` (5) within
+  `antiraid.nuke_window_seconds` (60 s) removes every role the bot can remove from that
+  person and alerts the board (managed roles and roles above the bot's must be removed by
+  hand; for a bot, kick it). The server owner, Puszek and `antiraid.trusted_ids` (users and
+  bots, only editable in `config.yaml`) are never limited. Actions taken through Puszek's
+  own commands appear in the audit log as Puszek and are limited by command cooldowns
+  instead.
+- **Security alerts** when someone adds a bot, creates a webhook, creates a role with
+  Administrator, adds Administrator to a role or gives a member a role with Administrator.
+- **Backups.** Every day at `antiraid.backup_hour_utc` (03:00 UTC) the bot saves channels,
+  categories, roles and permission overwrites to `antiraid.backup_dir`
+  (`data/backups/backup-YYYYMMDD-HHMMSS.json`) and keeps the newest `backup_keep` (14).
+  Members' roles and messages are not part of a backup.
+
+| Command | Level | What it does |
+| --- | --- | --- |
+| `/backup create` | admin | Save a backup now |
+| `/backup list` | admin | List saved backups |
+| `/backup restore name` | server owner | Preview the changes, then restore after pressing **Restore** |
+
+A restore never deletes anything: deleted roles and channels are recreated (with their
+permission overwrites, pointing at recreated roles) and changed names, permissions,
+topics and categories are set back. Roles and channels created after the backup are left
+alone, and channel order is not restored. The bot can only grant permissions it has
+itself and edit roles below its own, so Administrator and anything above Puszek's role
+are left out and listed in the result.
+
+**Tuning.**
+
+- Big events (e.g. the start of the academic year) cause false lockdowns: raise
+  `thresholds.raid_join_count` with `/config set` for the day, or set
+  `antiraid.auto_lockdown: false`.
+- Staff who clean up many channels or ban many raiders at once: add them to
+  `antiraid.trusted_ids`, or raise `nuke_action_limit`. Keep the limit low otherwise: a
+  compromised staff account is exactly what anti-nuke is for.
+- Anti-nuke needs **View Audit Log**, **Manage Roles** and the bot's role above the staff
+  roles it should be able to remove.
 
 Staff levels: members with a `roles.board` role (and the server owner) are **admin**
 (`/config`, `/module`); members with a `roles.moderators` role are **moderator**.

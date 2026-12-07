@@ -74,6 +74,8 @@ class ChannelsConfig(_Strict):
     member_log: PositiveInt | None = None
     server_log: PositiveInt | None = None
     bot_errors: PositiveInt | None = None
+    # Anti-raid and anti-nuke alerts for the board (falls back to mod_log)
+    alerts: PositiveInt | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -143,7 +145,8 @@ class HttpConfig(_Strict):
     An entry matches that exact host; ``*.example.com`` matches subdomains only.
     """
 
-    allowed_domains: list[str] = Field(default_factory=list)
+    # raw.githubusercontent.com serves the automod phishing domain list
+    allowed_domains: list[str] = Field(default_factory=lambda: ["raw.githubusercontent.com"])
     max_response_bytes: PositiveInt = 2_000_000
 
     @field_validator("allowed_domains")
@@ -268,6 +271,146 @@ class OnboardingConfig(_Strict):
     survey: list[SurveyQuestion] = Field(default_factory=list, max_length=MAX_SURVEY_QUESTIONS)
 
 
+DEFAULT_BLOCKED_EXTENSIONS = (".exe", ".scr", ".bat", ".ps1", ".vbs", ".js", ".msi", ".lnk")
+
+# Discord limits for AutoMod rules.
+MAX_AUTOMOD_KEYWORDS = 1000
+MAX_AUTOMOD_ALLOW_LIST = 100
+MAX_AUTOMOD_EXEMPT_ROLES = 20
+MAX_AUTOMOD_EXEMPT_CHANNELS = 50
+
+
+def _clean_domains(value: list[str]) -> list[str]:
+    cleaned = [d.strip().lower().rstrip(".") for d in value]
+    for domain in cleaned:
+        if not _DOMAIN_RE.fullmatch(domain) or domain.startswith("*."):
+            raise ValueError(f"invalid domain: {domain!r}")
+    return cleaned
+
+
+class NativeAutomodConfig(_Strict):
+    """Rules of Discord's built-in AutoMod that the bot creates and keeps in sync."""
+
+    # Off by default: syncing needs the Manage Server permission.
+    enabled: bool = False
+    # Messages with these words or phrases are blocked (Discord wildcard syntax: *word*)
+    blocked_words: list[str] = Field(default_factory=list, max_length=MAX_AUTOMOD_KEYWORDS)
+    # Words never blocked by the word rule (e.g. "assassin" when blocking "ass")
+    allowed_words: list[str] = Field(default_factory=list, max_length=MAX_AUTOMOD_ALLOW_LIST)
+    # Discord's word lists: profanity, sexual_content, slurs
+    presets: list[Literal["profanity", "sexual_content", "slurs"]] = Field(default_factory=list)
+    # Mention limit comes from thresholds.max_mentions_per_message
+    mention_spam: bool = True
+    mention_raid_protection: bool = True
+    # Discord's own spam classifier
+    spam: bool = True
+
+    @field_validator("blocked_words", "allowed_words")
+    @classmethod
+    def _valid_words(cls, value: list[str]) -> list[str]:
+        cleaned = [word.strip() for word in value]
+        for word in cleaned:
+            if not word or len(word) > 60:
+                raise ValueError("words must have 1 to 60 characters")
+        return cleaned
+
+
+class AutomodConfig(_Strict):
+    """Automod module. The message rate limit (``thresholds.spam_*``) is editable with
+    ``/config``; everything here only in ``config.yaml``."""
+
+    native: NativeAutomodConfig = Field(default_factory=NativeAutomodConfig)
+    # Channel or category IDs where automod does nothing (threads follow their channel)
+    exempt_channels: list[PositiveInt] = Field(default_factory=list)
+    # Same text (case and spacing ignored) this many times within the window
+    duplicate_count: int = Field(default=3, ge=2, le=50)
+    duplicate_window_seconds: int = Field(default=30, ge=1, le=3600)
+    # Custom and Unicode emoji in one message
+    max_emoji: int = Field(default=15, ge=1, le=500)
+    # Share of upper-case letters, checked only for messages with at least caps_min_letters
+    caps_percent: int = Field(default=70, ge=1, le=100)
+    caps_min_letters: int = Field(default=15, ge=1, le=2000)
+    # Emoji or caps messages are deleted; this many of them within 10 minutes also give a
+    # timeout (1 = time out on the first one)
+    strikes_before_timeout: int = Field(default=2, ge=1, le=20)
+    # Timeout for rate, duplicate, emoji and caps spam
+    spam_timeout_minutes: int = Field(default=10, ge=1, le=MAX_TIMEOUT_MINUTES)
+    # Phishing domains: refreshed from this public list (host must be in http.allowed_domains)
+    phishing_list_url: str | None = (
+        "https://raw.githubusercontent.com/nikolaischunk/discord-phishing-links/main/txt/"
+        "domain-list.txt"
+    )
+    phishing_refresh_hours: int = Field(default=6, ge=1, le=168)
+    phishing_timeout_minutes: int = Field(default=60, ge=1, le=MAX_TIMEOUT_MINUTES)
+    # Always blocked / never blocked, in addition to the list (subdomains included)
+    blocked_domains: list[str] = Field(default_factory=list)
+    allowed_domains: list[str] = Field(default_factory=list)
+    # Invites to other servers are deleted unless the server or the code is listed here.
+    # Invites to this server are always allowed.
+    block_invites: bool = True
+    allowed_invite_guilds: list[PositiveInt] = Field(default_factory=list)
+    allowed_invite_codes: list[str] = Field(default_factory=list)
+    # Compromised accounts: the same message with a link in this many channels in the window
+    compromised_channel_count: int = Field(default=3, ge=2, le=50)
+    compromised_window_seconds: int = Field(default=10, ge=1, le=600)
+    compromised_timeout_minutes: int = Field(default=60, ge=1, le=MAX_TIMEOUT_MINUTES)
+    # Attachments with these extensions are deleted outside attachment_channels
+    blocked_extensions: list[str] = Field(default_factory=lambda: list(DEFAULT_BLOCKED_EXTENSIONS))
+    attachment_channels: list[PositiveInt] = Field(default_factory=list)
+    # Delete messages with tokens, keys or login:password pairs and explain why in a DM
+    detect_secrets: bool = True
+
+    @field_validator("blocked_domains", "allowed_domains")
+    @classmethod
+    def _valid_domains(cls, value: list[str]) -> list[str]:
+        return _clean_domains(value)
+
+    @field_validator("blocked_extensions")
+    @classmethod
+    def _valid_extensions(cls, value: list[str]) -> list[str]:
+        cleaned = []
+        for ext in value:
+            ext = ext.strip().lower()
+            ext = ext if ext.startswith(".") else f".{ext}"
+            if not re.fullmatch(r"\.[a-z0-9]{1,10}", ext):
+                raise ValueError(f"invalid extension: {ext!r}")
+            cleaned.append(ext)
+        return cleaned
+
+    @field_validator("allowed_invite_codes")
+    @classmethod
+    def _valid_codes(cls, value: list[str]) -> list[str]:
+        for code in value:
+            if not re.fullmatch(r"[A-Za-z0-9-]{2,32}", code):
+                raise ValueError(f"invalid invite code: {code!r}")
+        return value
+
+    @field_validator("phishing_list_url")
+    @classmethod
+    def _https_url(cls, value: str | None) -> str | None:
+        if value is not None and not value.startswith("https://"):
+            raise ValueError("must be an https:// URL")
+        return value
+
+
+class AntiraidConfig(_Strict):
+    """Anti-raid and anti-nuke. Join spike limits are ``thresholds.raid_join_*``."""
+
+    # Lock the server (moderation lockdown) when a join spike is detected
+    auto_lockdown: bool = True
+    # Ping roles.board in alerts
+    ping_board: bool = True
+    # Destructive actions (channel or role deletion, bans) per person in the window
+    nuke_action_limit: int = Field(default=5, ge=1, le=100)
+    nuke_window_seconds: int = Field(default=60, ge=1, le=3600)
+    # User and bot IDs never limited by anti-nuke. The owner and Puszek always are.
+    trusted_ids: list[PositiveInt] = Field(default_factory=list)
+    # Daily backups of channels, roles and permissions
+    backup_dir: Path = Path("data/backups")
+    backup_keep: int = Field(default=14, ge=1, le=365)
+    backup_hour_utc: int = Field(default=3, ge=0, le=23)
+
+
 class BotConfig(_Strict):
     """Server layout loaded from ``config.yaml``."""
 
@@ -280,6 +423,8 @@ class BotConfig(_Strict):
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
     moderation: ModerationConfig = Field(default_factory=ModerationConfig)
     onboarding: OnboardingConfig = Field(default_factory=OnboardingConfig)
+    automod: AutomodConfig = Field(default_factory=AutomodConfig)
+    antiraid: AntiraidConfig = Field(default_factory=AntiraidConfig)
 
 
 class ConfigError(Exception):

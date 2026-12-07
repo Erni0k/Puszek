@@ -58,6 +58,7 @@ def test_intents_are_minimal(bot) -> None:
     expected.message_content = True
     expected.webhooks = True
     expected.integrations = True
+    expected.moderation = True
     assert bot.intents == expected
 
 
