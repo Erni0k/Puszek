@@ -45,11 +45,41 @@ are implemented.
 | Manage Roles, Manage Channels | anti-nuke (removing roles), `/backup restore` (recreating roles and channels) |
 | Manage Server | automod: syncing Discord AutoMod rules (only with `automod.native.enabled`); invite lookups do not need it |
 | Create Private Threads, Manage Threads, Send Messages in Threads | tickets |
-| Attach Files | logging (bulk deletions as a `.txt` file), events, polls |
-| Add Reactions, Use External Emojis | events, polls, starboard |
+| Manage Events | events (creating, starting and ending Discord scheduled events) |
+| Attach Files | logging (bulk deletions as a `.txt` file) |
+| Add Reactions, Use External Emojis | starboard |
 
 The bot only works on the server set in `GUILD_ID` and leaves any other server it is added
 to. Slash commands are registered only on that server.
+
+## Commands
+
+All commands are slash commands and only work on the home server. Levels: **admin** =
+`roles.board` and the server owner, **moderator** = `roles.moderators` (admins too),
+**everyone** = any member. Staff replies are ephemeral.
+
+| Command | Level | Module |
+| --- | --- | --- |
+| `/ping`, `/status` | everyone | system |
+| `/config view`, `/config set`, `/config reset` | admin | admin |
+| `/module list`, `/module enable`, `/module disable` | admin | admin |
+| `/warn`, `/timeout`, `/untimeout`, `/kick`, `/ban`, `/unban`, `/softban` | moderator | moderation |
+| `/case view`, `/case edit`, `/history`, `/note` | moderator | moderation |
+| `/purge`, `/slowmode`, `/lock`, `/unlock`, `/lockdown`, `/unlockdown` | moderator | moderation |
+| `/rules post` | admin | onboarding |
+| `/onboarding release` | moderator | onboarding |
+| `/roles panel create`, `add`, `remove`, `post`, `list`, `delete` | admin | roles |
+| `/automod status` | moderator | automod |
+| `/automod sync`, `/automod refresh` | admin | automod |
+| `/backup create`, `/backup list` | admin | antiraid |
+| `/backup restore` | server owner | antiraid |
+| `/event create`, `/event cancel`, `/event list` | moderator | events |
+| `/event attendance export` | admin | events |
+| `/announce` | admin | announcements |
+| `/announcements list`, `/announcements cancel` | admin | announcements |
+| `/poll create`, `/poll close` | moderator | announcements |
+
+Each module's section below describes its commands and options.
 
 ## Configuration
 
@@ -66,7 +96,7 @@ Two files, both ignored by git:
   | `CONFIG_PATH` | no | `config.yaml` |
 
 - `config.yaml` - channel IDs (including log channels), board and moderator roles,
-  thresholds, cooldowns and the outgoing HTTP domain allowlist. Copy from
+  thresholds, cooldowns, the time zone and the outgoing HTTP domain allowlist. Copy from
   [config.example.yaml](config.example.yaml). Unknown keys and invalid IDs are rejected at
   startup. Channels (including `channels.alerts`), the member and newcomer roles,
   thresholds, messages and `onboarding.quarantine_days` can be changed at runtime by
@@ -343,6 +373,65 @@ are left out and listed in the result.
   compromised staff account is exactly what anti-nuke is for.
 - Anti-nuke needs **View Audit Log**, **Manage Roles** and the bot's role above the staff
   roles it should be able to remove.
+
+### Events
+
+Club events with a Discord scheduled event, a sign-up button, DM reminders and an
+attendance list. Dates are typed in `timezone` (`Europe/Warsaw` by default) as
+`2026-12-10 18:00` or `10.12.2026 18:00`; Discord shows them to everyone in their own time
+zone. Times skipped by the spring clock change (e.g. 02:30 on the last Sunday of March) are
+refused.
+
+| Command | Level | What it does |
+| --- | --- | --- |
+| `/event create title description start end [location] [voice_channel] [announce_in] [weekly]` | moderator | Create the Discord scheduled event and post the announcement with **Sign up** and **I'm here** buttons. Give a `location` (e.g. a room) or a voice or stage channel. `end` can be just `20:00` on the start day. |
+| `/event cancel event` | moderator | Cancel the event (and stop its weekly repeats); signed-up members get a DM |
+| `/event list` | moderator | Upcoming events with links |
+| `/event attendance export event` | admin | The attendance list as a CSV file (ephemeral) |
+
+- **Announcement channel.** `announce_in`, otherwise `channels.events`, otherwise
+  `channels.announcements` (both editable with `/config set`).
+- **Sign-ups.** **Sign up** toggles; it stays open until the event ends. Signed-up members
+  get a DM 24 hours and 1 hour before the start. Someone who signs up later than that only
+  gets the reminders still ahead. Reminders are stored per member in the database and
+  sent by a task that runs every minute, so a restart neither repeats nor skips them; if
+  the bot was offline when the 24 h reminder was due, only the 1 h one is sent. Members
+  with closed DMs are skipped.
+- **Attendance.** **I'm here** works only while the event is running. The CSV (UTF-8, opens
+  in Excel) lists everyone who signed up or checked in: `user_id, name, signed_up,
+  checked_in, checked_in_at` (local time). Names starting with `=`, `+`, `-` or `@` are
+  prefixed with `'` so spreadsheets do not run them as formulas.
+- **Status.** At the start the bot starts the Discord event and enables **I'm here**; at
+  the end it ends the Discord event and disables the buttons.
+- **Weekly events** (`weekly: true`): when an occurrence ends, the next one is created a
+  week later at the same local time (also across clock changes) with a new Discord event
+  and a new announcement; sign-ups and attendance are per occurrence. Weeks missed while
+  the bot was offline are skipped. `/event cancel` on the next occurrence ends the series.
+
+### Announcements and polls
+
+| Command | Level | What it does |
+| --- | --- | --- |
+| `/announce channel [ping] [schedule]` | admin | Opens a form for the title and text (markdown works), then shows an ephemeral preview with **Send** (or **Schedule**) and **Cancel** |
+| `/announcements list` | admin | Scheduled announcements not posted yet |
+| `/announcements cancel number` | admin | Cancel a scheduled announcement |
+| `/poll create question options duration [anonymous] [channel]` | moderator | A poll with one button per option; `options` are 2-10 answers separated by `\|` (e.g. `Mon \| Wed \| Fri`), `duration` e.g. `30m`, `2h`, `1d` (at most 30 days) |
+| `/poll close number` | moderator | Close a poll now |
+
+- **Ping.** `ping` notifies one role: the message is sent with allowed mentions set to
+  that role only, so `@everyone`, `@here`, users and other roles in the text never ping.
+  `@everyone` cannot be chosen. The role must be mentionable (the bot has no Mention
+  Everyone permission); the preview warns when it is not.
+- **Scheduling.** `schedule` takes a date like `/event create` (at least a minute and at
+  most a year ahead). Scheduled announcements are stored in the database and posted by a
+  task that runs every 30 seconds, also after a restart (late if the bot was offline). If
+  the channel or role is gone, the announcement is marked as failed and reported in
+  `channels.mod_log`.
+- **Polls.** One vote per member: clicking another option changes the vote, clicking the
+  same one removes it. While the poll is open only the number of votes is shown; when it
+  closes (automatically at the end, or with `/poll close`) the message shows the counts,
+  percentages and winner. Public polls also list who voted for what; anonymous polls never
+  show voters and their individual votes are deleted from the database when they close.
 
 Staff levels: members with a `roles.board` role (and the server owner) are **admin**
 (`/config`, `/module`); members with a `roles.moderators` role are **moderator**.
