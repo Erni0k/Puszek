@@ -1,0 +1,26 @@
+# Copy to config.yaml and fill in IDs (Developer Mode -> right click -> Copy ID).
+# Leave a channel as null to disable features that use it.
+
+channels:
+  welcome: null
+  rules: null
+  announcements: null
+  mod_log: null
+  audit_log: null
+  bot_log: null
+
+roles:
+  # Club board: full bot administration (/config, /module)
+  board: []
+  # Moderators: moderation commands and cases
+  moderators: []
+  # Role given after accepting the rules
+  member: null
+
+thresholds:
+  raid_join_count: 10
+  raid_join_window_seconds: 60
+  spam_message_count: 6
+  spam_window_seconds: 8
+  max_mentions_per_message: 5
+  warns_before_timeout: 3

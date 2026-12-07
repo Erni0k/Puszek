@@ -1,0 +1,87 @@
+"""The Puszek bot class."""
+
+from __future__ import annotations
+
+import logging
+import pkgutil
+
+import discord
+from discord.ext import commands
+
+from bot import __version__, cogs
+from bot.config import BotConfig, Settings
+from bot.db.base import create_engine, create_session_factory
+
+log = logging.getLogger(__name__)
+
+ALLOWED_MENTIONS = discord.AllowedMentions(everyone=False, roles=False, users=True)
+
+
+def build_intents() -> discord.Intents:
+    """Only the intents the bot needs: guilds, members and message content."""
+    intents = discord.Intents.none()
+    intents.guilds = True
+    intents.members = True
+    intents.message_content = True
+    return intents
+
+
+def discover_cogs() -> list[str]:
+    """Return extension names for every cog module or package in ``bot/cogs``."""
+    return sorted(
+        f"{cogs.__name__}.{module.name}"
+        for module in pkgutil.iter_modules(cogs.__path__)
+        if not module.name.startswith("_")
+    )
+
+
+class PuszekBot(commands.Bot):
+    def __init__(self, settings: Settings, config: BotConfig) -> None:
+        super().__init__(
+            command_prefix=commands.when_mentioned,
+            intents=build_intents(),
+            allowed_mentions=ALLOWED_MENTIONS,
+            help_command=None,
+        )
+        self.settings = settings
+        self.config = config
+        self.version = __version__
+        self.started_at = discord.utils.utcnow()
+        self.engine = create_engine(settings.database_url)
+        self.db = create_session_factory(self.engine)
+
+    @property
+    def home_guild_id(self) -> int:
+        return self.settings.guild_id
+
+    async def load_cogs(self) -> None:
+        for name in discover_cogs():
+            await self.load_extension(name)
+            log.info("Loaded cog %s", name)
+
+    async def setup_hook(self) -> None:
+        await self.load_cogs()
+        guild = discord.Object(id=self.home_guild_id)
+        self.tree.copy_global_to(guild=guild)
+        synced = await self.tree.sync(guild=guild)
+        log.info("Synced %d application commands to home guild", len(synced))
+
+    async def leave_if_foreign(self, guild: discord.Guild) -> bool:
+        """Leave ``guild`` unless it is the configured home guild."""
+        if guild.id == self.home_guild_id:
+            return False
+        log.warning("Leaving foreign guild %s (%s)", guild.id, guild.name)
+        await guild.leave()
+        return True
+
+    async def on_ready(self) -> None:
+        for guild in list(self.guilds):
+            await self.leave_if_foreign(guild)
+        log.info("Ready as %s (%s)", self.user, getattr(self.user, "id", "?"))
+
+    async def on_guild_join(self, guild: discord.Guild) -> None:
+        await self.leave_if_foreign(guild)
+
+    async def close(self) -> None:
+        await super().close()
+        await self.engine.dispose()
