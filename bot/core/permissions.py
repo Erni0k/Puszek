@@ -1,0 +1,155 @@
+"""Staff levels and role hierarchy checks.
+
+Staff levels come from ``roles`` in ``config.yaml`` and are checked in code on every
+call. ``default_member_permissions`` on commands only hides them in the Discord UI and
+is never relied on.
+"""
+
+from __future__ import annotations
+
+import enum
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, TypeVar
+
+import discord
+from discord import app_commands
+
+from bot.core.errors import MissingStaffLevelError, UserFacingError
+
+if TYPE_CHECKING:
+    from bot.config import RolesConfig
+    from bot.core.bot import PuszekBot
+
+T = TypeVar("T")
+
+
+class StaffLevel(enum.IntEnum):
+    NONE = 0
+    MODERATOR = 1
+    ADMIN = 2
+
+
+# Permissions that make a role privileged. Such roles cannot be configured as e.g. the
+# member role, since that would hand them out to everyone.
+ELEVATED_PERMISSIONS = discord.Permissions(
+    administrator=True,
+    manage_guild=True,
+    manage_roles=True,
+    manage_channels=True,
+    manage_messages=True,
+    manage_webhooks=True,
+    manage_nicknames=True,
+    manage_expressions=True,
+    manage_events=True,
+    manage_threads=True,
+    kick_members=True,
+    ban_members=True,
+    moderate_members=True,
+    mention_everyone=True,
+    view_audit_log=True,
+)
+
+
+def staff_level(member: discord.Member, roles: RolesConfig) -> StaffLevel:
+    """The member's staff level. The server owner is always admin."""
+    if member.guild.owner_id == member.id:
+        return StaffLevel.ADMIN
+    role_ids = {role.id for role in member.roles}
+    if role_ids.intersection(roles.board):
+        return StaffLevel.ADMIN
+    if role_ids.intersection(roles.moderators):
+        return StaffLevel.MODERATOR
+    return StaffLevel.NONE
+
+
+def require_staff(level: StaffLevel) -> Callable[[T], T]:
+    """App command check: the user needs at least ``level`` in the home guild."""
+
+    async def predicate(interaction: discord.Interaction[Any]) -> bool:
+        bot: PuszekBot = interaction.client  # type: ignore[assignment]
+        member = interaction.user
+        if (
+            interaction.guild is None
+            or interaction.guild.id != bot.home_guild_id
+            or not isinstance(member, discord.Member)
+        ):
+            raise MissingStaffLevelError(level)
+        if staff_level(member, bot.config.roles) < level:
+            raise MissingStaffLevelError(level)
+        return True
+
+    return app_commands.check(predicate)
+
+
+def _is_owner(member: discord.Member) -> bool:
+    return member.guild.owner_id == member.id
+
+
+def action_problem(
+    actor: discord.Member, target: discord.Member | discord.User, bot_member: discord.Member
+) -> str | None:
+    """Why ``actor`` may not act on ``target``, or ``None`` if they may.
+
+    Rules: nobody acts on themselves, the bot or the server owner; the actor (unless
+    they are the owner) and the bot must both have a higher top role than the target.
+    A ``User`` that is not a guild member has no roles, so only identity rules apply.
+    """
+    if target.id == actor.id:
+        return "You cannot do this to yourself."
+    if target.id == bot_member.id:
+        return "You cannot do this to the bot."
+    if not isinstance(target, discord.Member):
+        return None
+    if _is_owner(target):
+        return "You cannot do this to the server owner."
+    if not _is_owner(actor) and actor.top_role <= target.top_role:
+        return "Your highest role must be above the target's highest role."
+    if bot_member.top_role <= target.top_role:
+        return "The bot's highest role must be above the target's highest role."
+    return None
+
+
+def can_act_on(
+    actor: discord.Member,
+    target: discord.Member | discord.User,
+    bot_member: discord.Member | None = None,
+) -> bool:
+    """Whether ``actor`` may take a moderation action against ``target``.
+
+    ``bot_member`` defaults to ``actor.guild.me``.
+    """
+    me = bot_member if bot_member is not None else actor.guild.me
+    return action_problem(actor, target, me) is None
+
+
+def ensure_can_act_on(
+    actor: discord.Member,
+    target: discord.Member | discord.User,
+    bot_member: discord.Member | None = None,
+) -> None:
+    """Like :func:`can_act_on` but raises :class:`UserFacingError` with the reason."""
+    me = bot_member if bot_member is not None else actor.guild.me
+    problem = action_problem(actor, target, me)
+    if problem:
+        raise UserFacingError(problem)
+
+
+def role_assignment_problem(
+    role: discord.Role, actor: discord.Member, bot_member: discord.Member
+) -> str | None:
+    """Why ``role`` may not be configured for the bot to hand out, or ``None``.
+
+    Prevents using bot settings to grant a role above the actor's own, a managed
+    (integration) role, ``@everyone`` or any role with elevated permissions.
+    """
+    if role.is_default():
+        return "@everyone cannot be used here."
+    if role.managed:
+        return "Roles managed by an integration cannot be used here."
+    if role.permissions.value & ELEVATED_PERMISSIONS.value:
+        return "This role has elevated permissions and cannot be used here."
+    if not _is_owner(actor) and role >= actor.top_role:
+        return "The role must be below your highest role."
+    if role >= bot_member.top_role:
+        return "The role must be below the bot's highest role."
+    return None

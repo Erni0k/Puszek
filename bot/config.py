@@ -7,11 +7,20 @@ from a YAML file, validated with pydantic models.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, SecretStr, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveInt,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
@@ -50,6 +59,10 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+# Old channel keys that were renamed; still accepted so existing configs stay valid.
+_LEGACY_CHANNEL_KEYS = {"audit_log": "server_log", "bot_log": "bot_errors"}
+
+
 class ChannelsConfig(_Strict):
     """Channel IDs. ``None`` means the feature using the channel is inactive."""
 
@@ -57,8 +70,22 @@ class ChannelsConfig(_Strict):
     rules: PositiveInt | None = None
     announcements: PositiveInt | None = None
     mod_log: PositiveInt | None = None
-    audit_log: PositiveInt | None = None
-    bot_log: PositiveInt | None = None
+    message_log: PositiveInt | None = None
+    member_log: PositiveInt | None = None
+    server_log: PositiveInt | None = None
+    bot_errors: PositiveInt | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _rename_legacy_keys(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        for old, new in _LEGACY_CHANNEL_KEYS.items():
+            if old in data:
+                value = data.pop(old)
+                data.setdefault(new, value)
+        return data
 
 
 class RolesConfig(_Strict):
@@ -80,12 +107,52 @@ class ThresholdsConfig(_Strict):
     warns_before_timeout: PositiveInt = 3
 
 
+class MessagesConfig(_Strict):
+    """Texts the bot posts. Editable at runtime with ``/config set``."""
+
+    welcome: str = Field(default="Welcome to the server, {member}!", min_length=1, max_length=1000)
+
+
+class CooldownsConfig(_Strict):
+    """Per-user rate limits: at most ``*_rate`` uses per ``*_per_seconds``."""
+
+    command_rate: PositiveInt = 5
+    command_per_seconds: PositiveInt = 10
+    button_rate: PositiveInt = 5
+    button_per_seconds: PositiveInt = 5
+
+
+_DOMAIN_RE = re.compile(r"^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+
+
+class HttpConfig(_Strict):
+    """Outgoing HTTP. Only HTTPS requests to ``allowed_domains`` are made.
+
+    An entry matches that exact host; ``*.example.com`` matches subdomains only.
+    """
+
+    allowed_domains: list[str] = Field(default_factory=list)
+    max_response_bytes: PositiveInt = 2_000_000
+
+    @field_validator("allowed_domains")
+    @classmethod
+    def _valid_domains(cls, value: list[str]) -> list[str]:
+        cleaned = [d.strip().lower().rstrip(".") for d in value]
+        for domain in cleaned:
+            if not _DOMAIN_RE.fullmatch(domain):
+                raise ValueError(f"invalid domain: {domain!r}")
+        return cleaned
+
+
 class BotConfig(_Strict):
     """Server layout loaded from ``config.yaml``."""
 
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     roles: RolesConfig = Field(default_factory=RolesConfig)
     thresholds: ThresholdsConfig = Field(default_factory=ThresholdsConfig)
+    messages: MessagesConfig = Field(default_factory=MessagesConfig)
+    cooldowns: CooldownsConfig = Field(default_factory=CooldownsConfig)
+    http: HttpConfig = Field(default_factory=HttpConfig)
 
 
 class ConfigError(Exception):

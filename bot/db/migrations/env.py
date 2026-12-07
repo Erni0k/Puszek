@@ -12,6 +12,7 @@ from alembic import context
 from sqlalchemy.engine import Connection
 
 from bot import cogs
+from bot.core import models as core_models  # noqa: F401 - registers core tables
 from bot.db.base import Base, create_engine
 
 config = context.config

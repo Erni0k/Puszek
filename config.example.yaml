@@ -1,18 +1,24 @@
 # Copy to config.yaml and fill in IDs (Developer Mode -> right click -> Copy ID).
 # Leave a channel as null to disable features that use it.
+# Channels, the member role, thresholds and messages can also be changed at runtime
+# with /config set; those overrides are stored in the database.
 
 channels:
   welcome: null
   rules: null
   announcements: null
+  # Log channels used by the ModLog service
   mod_log: null
-  audit_log: null
-  bot_log: null
+  message_log: null
+  member_log: null
+  server_log: null
+  # Unexpected errors (no tokens or personal data)
+  bot_errors: null
 
 roles:
-  # Club board: full bot administration (/config, /module)
+  # Club board: admin level (/config, /module). Only editable here, not with /config.
   board: []
-  # Moderators: moderation commands and cases
+  # Moderators: moderator level (moderation commands). Only editable here.
   moderators: []
   # Role given after accepting the rules
   member: null
@@ -24,3 +30,19 @@ thresholds:
   spam_window_seconds: 8
   max_mentions_per_message: 5
   warns_before_timeout: 3
+
+messages:
+  welcome: "Welcome to the server, {member}!"
+
+# Per-user rate limits: at most <rate> uses per <per_seconds> seconds
+cooldowns:
+  command_rate: 5
+  command_per_seconds: 10
+  button_rate: 5
+  button_per_seconds: 5
+
+# Outgoing HTTP: HTTPS only, to these hosts only.
+# "example.com" matches that host; "*.example.com" matches its subdomains.
+http:
+  allowed_domains: []
+  max_response_bytes: 2000000

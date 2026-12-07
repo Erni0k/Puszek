@@ -4,12 +4,20 @@ from __future__ import annotations
 
 import logging
 import pkgutil
+import sys
 
 import discord
 from discord.ext import commands
 
 from bot import __version__, cogs
 from bot.config import BotConfig, Settings
+from bot.core.cooldowns import Cooldowns
+from bot.core.errors import report_error
+from bot.core.http import HttpClient
+from bot.core.modlog import ModLog
+from bot.core.modules import ModuleRegistry
+from bot.core.settings import SettingsStore
+from bot.core.tree import PuszekTree
 from bot.db.base import create_engine, create_session_factory
 
 log = logging.getLogger(__name__)
@@ -42,6 +50,7 @@ class PuszekBot(commands.Bot):
             intents=build_intents(),
             allowed_mentions=ALLOWED_MENTIONS,
             help_command=None,
+            tree_cls=PuszekTree,
         )
         self.settings = settings
         self.config = config
@@ -49,6 +58,20 @@ class PuszekBot(commands.Bot):
         self.started_at = discord.utils.utcnow()
         self.engine = create_engine(settings.database_url)
         self.db = create_session_factory(self.engine)
+        self.settings_store = SettingsStore(self.db, config)
+        self.modules = ModuleRegistry(self.db)
+        self.modlog = ModLog(self)
+        self.cooldowns = Cooldowns(self)
+        self.web = HttpClient(
+            config.http.allowed_domains,
+            config.http.max_response_bytes,
+            user_agent=f"Puszek/{__version__}",
+        )
+
+    @property
+    def secrets(self) -> list[str]:
+        """Values that must never appear in logs or messages."""
+        return [self.settings.discord_token.get_secret_value()]
 
     @property
     def home_guild_id(self) -> int:
@@ -59,7 +82,13 @@ class PuszekBot(commands.Bot):
             await self.load_extension(name)
             log.info("Loaded cog %s", name)
 
+    async def load_state(self) -> None:
+        """Load runtime settings and module states. Run migrations first."""
+        await self.settings_store.load()
+        await self.modules.load()
+
     async def setup_hook(self) -> None:
+        await self.load_state()
         await self.load_cogs()
         guild = discord.Object(id=self.home_guild_id)
         self.tree.copy_global_to(guild=guild)
@@ -82,6 +111,16 @@ class PuszekBot(commands.Bot):
     async def on_guild_join(self, guild: discord.Guild) -> None:
         await self.leave_if_foreign(guild)
 
+    async def on_error(self, event_method: str, /, *args: object, **kwargs: object) -> None:
+        error = sys.exc_info()[1]
+        if error is None:
+            return
+        try:
+            await report_error(self, error, f"event {event_method}")
+        except Exception:
+            log.exception("Failed to report an error")
+
     async def close(self) -> None:
         await super().close()
+        await self.web.close()
         await self.engine.dispose()
