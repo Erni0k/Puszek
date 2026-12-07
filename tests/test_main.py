@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import importlib
+import logging
+import sys
+from unittest.mock import AsyncMock, MagicMock
+
+import discord
+import pytest
+
+from bot.config import BotConfig, Settings
+from bot.core.logging import REDACTED, SecretRedactingFilter
+
+
+def test_import_main_without_token() -> None:
+    sys.modules.pop("bot.main", None)
+    module = importlib.import_module("bot.main")
+    assert callable(module.main)
+
+
+def test_main_exits_without_token(capsys: pytest.CaptureFixture[str]) -> None:
+    from bot.main import main
+
+    assert main() == 2
+    assert "discord_token" in capsys.readouterr().err
+
+
+def test_main_error_does_not_echo_token(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from bot.main import main
+
+    monkeypatch.setenv("DISCORD_TOKEN", "super-secret-token-value")
+    monkeypatch.setenv("GUILD_ID", "not-a-number")
+    assert main() == 2
+    captured = capsys.readouterr()
+    assert "super-secret-token-value" not in captured.err + captured.out
+
+
+@pytest.fixture
+def bot(tmp_path):
+    from bot.core.bot import PuszekBot
+
+    settings = Settings(
+        _env_file=None,
+        discord_token="x",
+        guild_id=42,
+        database_url=f"sqlite+aiosqlite:///{tmp_path / 'test.db'}",
+    )
+    return PuszekBot(settings, BotConfig())
+
+
+def test_intents_are_minimal(bot) -> None:
+    expected = discord.Intents.none()
+    expected.guilds = True
+    expected.members = True
+    expected.message_content = True
+    assert bot.intents == expected
+
+
+def test_allowed_mentions(bot) -> None:
+    mentions = bot.allowed_mentions
+    assert mentions.everyone is False
+    assert mentions.roles is False
+    assert mentions.users is True
+
+
+async def test_cogs_autoload(bot) -> None:
+    await bot.load_cogs()
+    assert "System" in bot.cogs
+    await bot.engine.dispose()
+
+
+async def test_leaves_foreign_guild(bot) -> None:
+    foreign = MagicMock(spec=discord.Guild, id=7, leave=AsyncMock())
+    foreign.name = "other"
+    home = MagicMock(spec=discord.Guild, id=42, leave=AsyncMock())
+
+    assert await bot.leave_if_foreign(foreign) is True
+    foreign.leave.assert_awaited_once()
+    assert await bot.leave_if_foreign(home) is False
+    home.leave.assert_not_awaited()
+    await bot.engine.dispose()
+
+
+def test_log_filter_redacts_secret() -> None:
+    record = logging.LogRecord("t", logging.INFO, __file__, 1, "token=%s", ("abc123",), None)
+    SecretRedactingFilter(["abc123"]).filter(record)
+    assert record.getMessage() == f"token={REDACTED}"
