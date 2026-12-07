@@ -26,11 +26,17 @@ ALLOWED_MENTIONS = discord.AllowedMentions(everyone=False, roles=False, users=Tr
 
 
 def build_intents() -> discord.Intents:
-    """Only the intents the bot needs: guilds, members and message content."""
+    """Only the intents the bot needs.
+
+    Guild messages, webhooks and integrations feed the logging module's events.
+    """
     intents = discord.Intents.none()
     intents.guilds = True
     intents.members = True
+    intents.guild_messages = True
     intents.message_content = True
+    intents.webhooks = True
+    intents.integrations = True
     return intents
 
 

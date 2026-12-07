@@ -144,6 +144,14 @@ class HttpConfig(_Strict):
         return cleaned
 
 
+class LoggingConfig(_Strict):
+    """Logging module: what to skip and how long stored events are kept."""
+
+    ignore_bots: bool = True
+    ignored_channels: list[PositiveInt] = Field(default_factory=list)
+    retention_days: PositiveInt = 90
+
+
 class BotConfig(_Strict):
     """Server layout loaded from ``config.yaml``."""
 
@@ -153,6 +161,7 @@ class BotConfig(_Strict):
     messages: MessagesConfig = Field(default_factory=MessagesConfig)
     cooldowns: CooldownsConfig = Field(default_factory=CooldownsConfig)
     http: HttpConfig = Field(default_factory=HttpConfig)
+    logging: LoggingConfig = Field(default_factory=LoggingConfig)
 
 
 class ConfigError(Exception):

@@ -54,12 +54,14 @@ class ModLog:
         colour: discord.Colour = Colour.LOG,
         user: discord.abc.User | None = None,
         footer: object | None = None,
+        file: discord.File | None = None,
     ) -> discord.Message | None:
         """Post a log embed to the channel for ``kind``.
 
         All text is escaped (markdown and mentions) unless wrapped in ``Trusted``; pass
         user-supplied content (message text, nicknames, reasons) as plain strings.
-        ``user`` adds the user's name and ID to the embed. Returns ``None`` when the
+        ``user`` adds the user's name and ID to the embed; ``file`` is attached to the
+        message. Returns ``None`` when the
         channel is not configured or sending fails; logging never raises.
         """
         channel = self.channel_for(kind)
@@ -73,7 +75,9 @@ class ModLog:
                 icon_url=user.display_avatar.url,
             )
         try:
-            return await channel.send(embed=embed, allowed_mentions=NO_MENTIONS)
+            if file is None:
+                return await channel.send(embed=embed, allowed_mentions=NO_MENTIONS)
+            return await channel.send(embed=embed, file=file, allowed_mentions=NO_MENTIONS)
         except discord.HTTPException as exc:
             log.warning("Could not send to %s: HTTP %s", kind.value, exc.status)
             return None
