@@ -12,6 +12,7 @@ Each module is a separate cog in `bot/cogs/` with its own migration and tests.
 | core | Database, staff levels, cooldowns, error handler, ModLog, embeds, HTTP client |
 | system | `/ping`, `/status` (version, uptime, latency) |
 | admin | `/config` (view, set, reset) and `/module` (list, enable, disable); admin level only |
+| logging | Message, member and server logs with audit log actors; events stored for 90 days. Replaces Carl-bot logging. |
 
 ## P1 - required for launch
 
@@ -19,7 +20,6 @@ Each module is a separate cog in `bot/cogs/` with its own migration and tests.
 | --- | --- |
 | onboarding | Rules acceptance with a button that grants the member role. No email verification. |
 | moderation | Warn, timeout, kick, ban with a case system (numbered cases, reasons, history per user). |
-| logging | Logs and audit: message edits/deletes, joins/leaves, role and moderation changes to log channels. |
 | self-roles | Self-assignable roles via buttons or select menus. |
 
 ## P2
