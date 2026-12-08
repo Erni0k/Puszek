@@ -365,11 +365,9 @@ class Tickets(commands.Cog):
         self.ensure_can_close(member, ticket)
         await interaction.response.defer(ephemeral=True, thinking=True)
         closed_at = self.clock()
-        if not await self.store.close(ticket.id, closed_at, member.id, reason):
-            raise UserFacingError("This ticket is already closed.")
-
         transcript = await self.transcript(guild, place, ticket, member, closed_at, reason)
-        await self.store.set_transcript(ticket.id, transcript)
+        if not await self.store.close(ticket.id, closed_at, member.id, reason, transcript):
+            raise UserFacingError("This ticket is already closed.")
         archived = await self.archive(guild, ticket, member, reason, transcript)
         note = "" if archived else " The transcript is saved in the database only."
         await interaction.followup.send(
@@ -395,7 +393,7 @@ class Tickets(commands.Cog):
                 async for message in place.history(limit=limit, oldest_first=True)
             ]
         except discord.HTTPException as exc:
-            # The ticket is already closed: keep going so the place is still retired.
+            # Closing must not depend on the history: the place still has to be retired.
             log.warning("Could not read ticket %s history: HTTP %s", ticket.id, exc.status)
             messages, unreadable = [], True
 

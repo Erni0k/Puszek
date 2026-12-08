@@ -82,21 +82,23 @@ class TicketStore:
         async with self.sessions() as session:
             return await session.scalar(select(Ticket.claimed_by).where(Ticket.id == ticket_id))
 
-    async def close(self, ticket_id: int, closed_at: datetime, closed_by: int, reason: str) -> bool:
-        """Mark an open ticket closed. False if it was closed already."""
+    async def close(
+        self, ticket_id: int, closed_at: datetime, closed_by: int, reason: str, transcript: str
+    ) -> bool:
+        """Mark an open ticket closed together with its transcript. False if it was
+        closed already."""
         async with self.sessions() as session, session.begin():
             result = await session.execute(
                 update(Ticket)
                 .where(Ticket.id == ticket_id, Ticket.closed_at.is_(None))
-                .values(closed_at=closed_at, closed_by=closed_by, close_reason=reason)
+                .values(
+                    closed_at=closed_at,
+                    closed_by=closed_by,
+                    close_reason=reason,
+                    transcript=transcript,
+                )
             )
         return bool(result.rowcount)
-
-    async def set_transcript(self, ticket_id: int, transcript: str) -> None:
-        async with self.sessions() as session, session.begin():
-            await session.execute(
-                update(Ticket).where(Ticket.id == ticket_id).values(transcript=transcript)
-            )
 
     # --- anonymous reports ---------------------------------------------------------------
 
