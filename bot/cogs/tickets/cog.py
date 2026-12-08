@@ -389,7 +389,7 @@ class Tickets(commands.Cog):
         try:
             messages = [
                 transcript_message(message)
-                async for message in place.history(limit=limit, oldest_first=True)
+                async for message in place.history(limit=limit + 1, oldest_first=True)
             ]
         except discord.HTTPException as exc:
             # Closing must not depend on the history: the place still has to be retired.
@@ -412,9 +412,9 @@ class Tickets(commands.Cog):
         )
         return format_transcript(
             header,
-            messages,
+            messages[:limit],
             self.bot.config.tz,
-            truncated=len(messages) >= limit,
+            truncated=len(messages) > limit,
             unreadable=unreadable,
         )
 

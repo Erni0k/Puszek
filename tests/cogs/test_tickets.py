@@ -454,6 +454,24 @@ async def test_close_saves_transcript_and_archives(env) -> None:
         await env.cog.close(interaction(env, env.board, env.thread), "Again")
 
 
+def chat(count: int) -> list[SimpleNamespace]:
+    author = SimpleNamespace(name="user10", id=AUTHOR_ID)
+    return [
+        SimpleNamespace(created_at=NOW, author=author, content=f"m{i}", attachments=[], embeds=[])
+        for i in range(count)
+    ]
+
+
+@pytest.mark.parametrize(("count", "expected"), [(10, "Messages: 10\n"), (11, "only the oldest")])
+async def test_transcript_truncation_is_exact(env, count, expected) -> None:
+    await open_ticket(env)
+    env.thread.history = history_of(chat(count))
+    await env.cog.close(interaction(env, env.board, env.thread), "Done")
+    transcript = (await tickets(env.db))[0].transcript
+    assert expected in transcript
+    assert "m9" in transcript and "m10" not in transcript
+
+
 async def test_close_retires_ticket_when_history_cannot_be_read(env) -> None:
     await open_ticket(env)
 
