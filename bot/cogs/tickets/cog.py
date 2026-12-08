@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any
 import discord
 from discord import app_commands
 from discord.ext import commands
-from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from bot.cogs.tickets.logic import (
@@ -27,9 +26,10 @@ from bot.cogs.tickets.logic import (
     thread_members,
     ticket_name,
     ticket_overwrites,
+    ticket_title,
     transcript_message,
 )
-from bot.cogs.tickets.models import AnonymousReport, Ticket
+from bot.cogs.tickets.store import TicketStore
 from bot.core.cooldowns import CooldownView
 from bot.core.errors import ModuleDisabledError, UserFacingError, handle_interaction_error
 from bot.core.modules import module_of
@@ -37,6 +37,7 @@ from bot.core.permissions import StaffLevel, require_staff, staff_level
 from bot.utils.embeds import Colour, Trusted, info_embed, make_embed, success_embed
 
 if TYPE_CHECKING:
+    from bot.cogs.tickets.models import Ticket
     from bot.config import TicketsConfig
     from bot.core.bot import PuszekBot
 
@@ -170,6 +171,7 @@ class Tickets(commands.Cog):
     def __init__(self, bot: PuszekBot, clock: Clock = _utcnow) -> None:
         self.bot = bot
         self.clock = clock
+        self.store = TicketStore(bot.db)
         self.report_lock = asyncio.Lock()
 
     async def cog_load(self) -> None:
@@ -214,19 +216,6 @@ class Tickets(commands.Cog):
 
     # --- opening -------------------------------------------------------------------------
 
-    async def open_ticket_for(
-        self, guild_id: int, author_id: int, category: TicketCategory
-    ) -> Ticket | None:
-        async with self.bot.db() as session:
-            return await session.scalar(
-                select(Ticket).where(
-                    Ticket.guild_id == guild_id,
-                    Ticket.author_id == author_id,
-                    Ticket.category == category.value,
-                    Ticket.closed_at.is_(None),
-                )
-            )
-
     def ticket_parent(self, guild: discord.Guild) -> discord.TextChannel | discord.CategoryChannel:
         """Where tickets are created. Raises when the module is not configured."""
         if self.cfg.mode == "thread":
@@ -242,7 +231,7 @@ class Tickets(commands.Cog):
     async def ensure_no_open_ticket(
         self, guild: discord.Guild, author_id: int, category: TicketCategory
     ) -> None:
-        existing = await self.open_ticket_for(guild.id, author_id, category)
+        existing = await self.store.open_ticket_for(guild.id, author_id, category)
         if existing is not None:
             where = f" <#{existing.channel_id}>" if existing.channel_id else ""
             raise UserFacingError(
@@ -271,35 +260,24 @@ class Tickets(commands.Cog):
         parent = self.ticket_parent(guild)
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            async with self.bot.db() as session, session.begin():
-                ticket = Ticket(
-                    guild_id=guild.id,
-                    category=category.value,
-                    author_id=author.id,
-                    opened_at=self.clock(),
-                )
-                session.add(ticket)
+            ticket = await self.store.add_ticket(guild.id, author.id, category, self.clock())
         except IntegrityError:
             await self.ensure_no_open_ticket(guild, author.id, category)
             raise
         try:
             place = await self.create_place(guild, parent, ticket, category, author)
         except discord.HTTPException as exc:
-            async with self.bot.db() as session, session.begin():
-                await session.execute(delete(Ticket).where(Ticket.id == ticket.id))
+            await self.store.delete_ticket(ticket.id)
             log.warning("Could not create ticket %s: HTTP %s", ticket.id, exc.status)
             raise UserFacingError(
                 "The ticket could not be created. Please contact the board."
             ) from None
-        async with self.bot.db() as session, session.begin():
-            await session.execute(
-                update(Ticket).where(Ticket.id == ticket.id).values(channel_id=place.id)
-            )
+        await self.store.set_channel(ticket.id, place.id)
         ticket.channel_id = place.id
         await place.send(
             content=author.mention,
             embed=make_embed(
-                f"Ticket #{ticket.id}: {category.label}",
+                ticket_title(ticket.id, category),
                 description,
                 fields=[("Author", Trusted(author.mention), True)],
                 footer="The board will reply here. Close the ticket when your matter is solved.",
@@ -347,14 +325,7 @@ class Tickets(commands.Cog):
 
     async def ticket_in(self, interaction: discord.Interaction[Any]) -> Ticket:
         """The open ticket of the channel the interaction came from."""
-        async with self.bot.db() as session:
-            ticket = await session.scalar(
-                select(Ticket).where(
-                    Ticket.guild_id == self.bot.home_guild_id,
-                    Ticket.channel_id == interaction.channel_id,
-                    Ticket.closed_at.is_(None),
-                )
-            )
+        ticket = await self.store.open_ticket_in(self.bot.home_guild_id, interaction.channel_id)
         if ticket is None:
             raise UserFacingError("This ticket is already closed.")
         return ticket
@@ -364,17 +335,8 @@ class Tickets(commands.Cog):
         if not self.is_board(member):
             raise UserFacingError("Only the board can claim tickets.")
         ticket = await self.ticket_in(interaction)
-        async with self.bot.db() as session, session.begin():
-            result = await session.execute(
-                update(Ticket)
-                .where(Ticket.id == ticket.id, Ticket.claimed_by.is_(None))
-                .values(claimed_by=member.id)
-            )
-        if not result.rowcount:
-            async with self.bot.db() as session:
-                claimer = await session.scalar(
-                    select(Ticket.claimed_by).where(Ticket.id == ticket.id)
-                )
+        if not await self.store.claim(ticket.id, member.id):
+            claimer = await self.store.claimer(ticket.id)
             by = f" by <@{claimer}>" if claimer else ""
             raise UserFacingError(f"This ticket was already claimed{by}.")
         await interaction.response.send_message(
@@ -403,20 +365,11 @@ class Tickets(commands.Cog):
         self.ensure_can_close(member, ticket)
         await interaction.response.defer(ephemeral=True, thinking=True)
         closed_at = self.clock()
-        async with self.bot.db() as session, session.begin():
-            result = await session.execute(
-                update(Ticket)
-                .where(Ticket.id == ticket.id, Ticket.closed_at.is_(None))
-                .values(closed_at=closed_at, closed_by=member.id, close_reason=reason)
-            )
-        if not result.rowcount:
+        if not await self.store.close(ticket.id, closed_at, member.id, reason):
             raise UserFacingError("This ticket is already closed.")
 
         transcript = await self.transcript(guild, place, ticket, member, closed_at, reason)
-        async with self.bot.db() as session, session.begin():
-            await session.execute(
-                update(Ticket).where(Ticket.id == ticket.id).values(transcript=transcript)
-            )
+        await self.store.set_transcript(ticket.id, transcript)
         archived = await self.archive(guild, ticket, member, reason, transcript)
         note = "" if archived else " The transcript is saved in the database only."
         await interaction.followup.send(
@@ -489,7 +442,7 @@ class Tickets(commands.Cog):
         try:
             await channel.send(
                 embed=make_embed(
-                    f"Ticket #{ticket.id}: {category.label}",
+                    ticket_title(ticket.id, category),
                     fields=[
                         ("Author", Trusted(f"<@{ticket.author_id}>"), True),
                         ("Closed by", Trusted(closer.mention), True),
@@ -555,28 +508,17 @@ class Tickets(commands.Cog):
         # Reports queue on the lock, so answer Discord before waiting on it.
         await interaction.response.defer(ephemeral=True, thinking=True)
         async with self.report_lock:
-            async with self.bot.db() as session:
-                count = await session.scalar(
-                    select(func.count())
-                    .select_from(AnonymousReport)
-                    .where(
-                        AnonymousReport.guild_id == guild.id,
-                        AnonymousReport.reporter_hash == digest,
-                        AnonymousReport.created_at >= since,
-                    )
-                )
-            if (count or 0) >= self.cfg.anonymous_limit:
+            count = await self.store.count_reports(guild.id, digest, since)
+            if count >= self.cfg.anonymous_limit:
                 raise UserFacingError(
                     f"You can send at most {self.cfg.anonymous_limit} anonymous reports "
                     f"per {self.cfg.anonymous_window_hours} h. Please open a ticket instead."
                 )
-            async with self.bot.db() as session, session.begin():
-                row = AnonymousReport(guild_id=guild.id, reporter_hash=digest, created_at=now)
-                session.add(row)
+            report_id = await self.store.add_report(guild.id, digest, now)
             try:
                 message = await channel.send(
                     embed=make_embed(
-                        f"Anonymous report #{row.id}",
+                        f"Anonymous report #{report_id}",
                         content,
                         colour=Colour.WARNING,
                         footer="Sent through the ticket panel. The author is not known.",
@@ -584,17 +526,9 @@ class Tickets(commands.Cog):
                     allowed_mentions=NO_MENTIONS,
                 )
             except discord.HTTPException:
-                async with self.bot.db() as session, session.begin():
-                    await session.execute(
-                        delete(AnonymousReport).where(AnonymousReport.id == row.id)
-                    )
+                await self.store.delete_report(report_id)
                 raise UserFacingError("The report could not be sent. Please try again.") from None
-            async with self.bot.db() as session, session.begin():
-                await session.execute(
-                    update(AnonymousReport)
-                    .where(AnonymousReport.id == row.id)
-                    .values(message_id=message.id)
-                )
+            await self.store.set_report_message(report_id, message.id)
         await interaction.followup.send(
             embed=success_embed("Report sent", "The board got your report without your name."),
             ephemeral=True,

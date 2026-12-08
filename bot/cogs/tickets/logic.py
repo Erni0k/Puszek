@@ -47,6 +47,10 @@ def ticket_name(ticket_id: int, category: TicketCategory) -> str:
     return f"{category.value}-{ticket_id:04d}"
 
 
+def ticket_title(ticket_id: int, category: TicketCategory) -> str:
+    return f"Ticket #{ticket_id}: {category.label}"
+
+
 # --- access ------------------------------------------------------------------------------
 
 _PARTICIPANT = discord.PermissionOverwrite(
