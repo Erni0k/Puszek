@@ -435,10 +435,16 @@ class Tickets(commands.Cog):
         reason: str,
     ) -> str:
         limit = self.cfg.transcript_message_limit
-        messages = [
-            transcript_message(message)
-            async for message in place.history(limit=limit, oldest_first=True)
-        ]
+        unreadable = False
+        try:
+            messages = [
+                transcript_message(message)
+                async for message in place.history(limit=limit, oldest_first=True)
+            ]
+        except discord.HTTPException as exc:
+            # The ticket is already closed: keep going so the place is still retired.
+            log.warning("Could not read ticket %s history: HTTP %s", ticket.id, exc.status)
+            messages, unreadable = [], True
 
         def name_of(user_id: int | None) -> str:
             member = guild.get_member(user_id) if user_id is not None else None
@@ -455,7 +461,11 @@ class Tickets(commands.Cog):
             claimed_by=name_of(ticket.claimed_by) if ticket.claimed_by else None,
         )
         return format_transcript(
-            header, messages, self.bot.config.tz, truncated=len(messages) >= limit
+            header,
+            messages,
+            self.bot.config.tz,
+            truncated=len(messages) >= limit,
+            unreadable=unreadable,
         )
 
     async def archive(

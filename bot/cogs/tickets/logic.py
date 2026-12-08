@@ -140,9 +140,16 @@ def format_transcript(
     tz: tzinfo,
     *,
     truncated: bool = False,
+    unreadable: bool = False,
 ) -> str:
-    """Plain text transcript, oldest message first. Secrets are redacted."""
-    count = f"{len(messages)} (only the oldest shown)" if truncated else str(len(messages))
+    """Plain text transcript, oldest message first. Secrets are redacted.
+    ``unreadable`` marks a ticket whose history could not be fetched."""
+    if unreadable:
+        count = "could not be read"
+    elif truncated:
+        count = f"{len(messages)} (only the oldest shown)"
+    else:
+        count = str(len(messages))
     lines = [
         f"Ticket #{header.ticket_id} - {header.category.label}",
         f"Author: {header.author}",

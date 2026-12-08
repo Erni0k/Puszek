@@ -454,6 +454,18 @@ async def test_close_saves_transcript_and_archives(env) -> None:
         await env.cog.close(interaction(env, env.board, env.thread), "Again")
 
 
+async def test_close_retires_ticket_when_history_cannot_be_read(env) -> None:
+    await open_ticket(env)
+
+    def failing_history(**kwargs):
+        raise discord.Forbidden(MagicMock(status=403), "Missing Access")
+
+    env.thread.history = failing_history
+    await env.cog.close(interaction(env, env.board, env.thread), "Done")
+    assert "Messages: could not be read" in (await tickets(env.db))[0].transcript
+    env.thread.edit.assert_awaited_once()
+
+
 async def test_close_keeps_transcript_without_archive_channel(db) -> None:
     env = build_env(db, mode="channel")
     env.guild.get_channel.side_effect = {CATEGORY_ID: env.guild.get_channel(CATEGORY_ID)}.get
