@@ -12,6 +12,15 @@ Guidance for working in this repository. These rules apply to the whole repo.
 - The bot never gets the Administrator permission. No eval/exec/shell commands, ever.
 - Every module is a separate cog in `bot/cogs/` with its own database migration and tests.
 
+## Agent skills
+
+Skills in `.claude/skills/` are part of the repo (sources and licenses in
+`.claude/skills/README.md`). Use them at the end of every task:
+
+- Before the last commit: `/deslop` on the branch's code and `/unslop` on README and docs.
+- After the task, in a new session: a refinement check with
+  `/thermo-nuclear-code-quality-review` and `/improve-codebase-architecture`.
+
 ## Stack
 
 Python 3.12, discord.py 2.x, SQLAlchemy 2 (async) + aiosqlite, Alembic, aiohttp,
