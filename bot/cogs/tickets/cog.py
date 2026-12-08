@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import io
-import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -12,28 +10,22 @@ from typing import TYPE_CHECKING, Any
 import discord
 from discord import app_commands
 from discord.ext import commands
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import delete, func, select, update
 
 from bot.cogs.tickets.logic import (
     ANONYMOUS_CUSTOM_ID,
     CLAIM_CUSTOM_ID,
     CLOSE_CUSTOM_ID,
     TicketCategory,
-    TranscriptHeader,
-    format_transcript,
-    person,
     reporter_hash,
-    thread_members,
-    ticket_name,
-    ticket_overwrites,
     ticket_title,
-    transcript_message,
 )
-from bot.cogs.tickets.store import TicketStore
+from bot.cogs.tickets.models import AnonymousReport
+from bot.cogs.tickets.service import NO_MENTIONS, Clock, TicketPlace, TicketService
 from bot.core.cooldowns import CooldownView
 from bot.core.errors import ModuleDisabledError, UserFacingError, handle_interaction_error
 from bot.core.modules import module_of
-from bot.core.permissions import StaffLevel, require_staff, staff_level
+from bot.core.permissions import StaffLevel, require_staff
 from bot.utils.embeds import Colour, Trusted, info_embed, make_embed, success_embed
 
 if TYPE_CHECKING:
@@ -41,16 +33,7 @@ if TYPE_CHECKING:
     from bot.config import TicketsConfig
     from bot.core.bot import PuszekBot
 
-log = logging.getLogger(__name__)
-
-Clock = Callable[[], datetime]
-TicketPlace = discord.Thread | discord.TextChannel
 POST_PERMISSIONS = discord.Permissions(view_channel=True, send_messages=True, embed_links=True)
-ARCHIVE_PERMISSIONS = discord.Permissions(
-    view_channel=True, send_messages=True, embed_links=True, attach_files=True
-)
-NO_MENTIONS = discord.AllowedMentions.none()
-AUDIT_REASON = "Ticket"
 MODAL_TIMEOUT_SECONDS = 900
 
 
@@ -171,7 +154,7 @@ class Tickets(commands.Cog):
     def __init__(self, bot: PuszekBot, clock: Clock = _utcnow) -> None:
         self.bot = bot
         self.clock = clock
-        self.store = TicketStore(bot.db)
+        self.service = TicketService(bot, clock)
         self.report_lock = asyncio.Lock()
 
     async def cog_load(self) -> None:
@@ -181,13 +164,6 @@ class Tickets(commands.Cog):
     @property
     def cfg(self) -> TicketsConfig:
         return self.bot.config.tickets
-
-    def board_roles(self, guild: discord.Guild) -> list[discord.Role]:
-        roles = (guild.get_role(role_id) for role_id in self.bot.config.roles.board)
-        return [role for role in roles if role is not None]
-
-    def is_board(self, member: discord.Member) -> bool:
-        return staff_level(member, self.bot.config.roles) >= StaffLevel.ADMIN
 
     # --- /tickets panel post -------------------------------------------------------------
 
@@ -214,37 +190,13 @@ class Tickets(commands.Cog):
             embed=success_embed("Ticket panel posted", Trusted(message.jump_url)), ephemeral=True
         )
 
-    # --- opening -------------------------------------------------------------------------
-
-    def ticket_parent(self, guild: discord.Guild) -> discord.TextChannel | discord.CategoryChannel:
-        """Where tickets are created. Raises when the module is not configured."""
-        if self.cfg.mode == "thread":
-            parent = guild.get_channel(self.cfg.parent_channel or 0)
-            if isinstance(parent, discord.TextChannel):
-                return parent
-        else:
-            category = guild.get_channel(self.cfg.category or 0)
-            if isinstance(category, discord.CategoryChannel):
-                return category
-        raise UserFacingError("Tickets are not set up yet. Please contact the board.")
-
-    async def ensure_no_open_ticket(
-        self, guild: discord.Guild, author_id: int, category: TicketCategory
-    ) -> None:
-        existing = await self.store.open_ticket_for(guild.id, author_id, category)
-        if existing is not None:
-            where = f" <#{existing.channel_id}>" if existing.channel_id else ""
-            raise UserFacingError(
-                f"You already have an open ticket in this category{where}. "
-                "Close it before opening a new one."
-            )
+    # --- tickets -------------------------------------------------------------------------
 
     async def start_ticket(
         self, interaction: discord.Interaction[Any], category: TicketCategory
     ) -> None:
         guild, member = _context(interaction)
-        self.ticket_parent(guild)
-        await self.ensure_no_open_ticket(guild, member.id, category)
+        await self.service.ensure_can_open(guild, member.id, category)
 
         async def submit(modal_interaction: discord.Interaction[Any], text: str) -> None:
             await self.open_ticket(modal_interaction, category, text)
@@ -257,23 +209,8 @@ class Tickets(commands.Cog):
         self, interaction: discord.Interaction[Any], category: TicketCategory, description: str
     ) -> Ticket:
         guild, author = _context(interaction)
-        parent = self.ticket_parent(guild)
         await interaction.response.defer(ephemeral=True, thinking=True)
-        try:
-            ticket = await self.store.add_ticket(guild.id, author.id, category, self.clock())
-        except IntegrityError:
-            await self.ensure_no_open_ticket(guild, author.id, category)
-            raise
-        try:
-            place = await self.create_place(guild, parent, ticket, category, author)
-        except discord.HTTPException as exc:
-            await self.store.delete_ticket(ticket.id)
-            log.warning("Could not create ticket %s: HTTP %s", ticket.id, exc.status)
-            raise UserFacingError(
-                "The ticket could not be created. Please contact the board."
-            ) from None
-        await self.store.set_channel(ticket.id, place.id)
-        ticket.channel_id = place.id
+        ticket, place = await self.service.open(guild, author, category)
         await place.send(
             content=author.mention,
             embed=make_embed(
@@ -291,66 +228,17 @@ class Tickets(commands.Cog):
         )
         return ticket
 
-    async def create_place(
-        self,
-        guild: discord.Guild,
-        parent: discord.TextChannel | discord.CategoryChannel,
-        ticket: Ticket,
-        category: TicketCategory,
-        author: discord.Member,
-    ) -> TicketPlace:
-        name = ticket_name(ticket.id, category)
-        board = self.board_roles(guild)
-        if isinstance(parent, discord.CategoryChannel):
-            return await guild.create_text_channel(
-                name,
-                category=parent,
-                overwrites=ticket_overwrites(guild.default_role, author, board, guild.me),
-                reason=AUDIT_REASON,
-            )
-        thread = await parent.create_thread(
-            name=name,
-            type=discord.ChannelType.private_thread,
-            invitable=False,
-            reason=AUDIT_REASON,
-        )
-        for member in thread_members(author, board):
-            try:
-                await thread.add_user(member)
-            except discord.HTTPException as exc:
-                log.info("Could not add a member to ticket %s: HTTP %s", ticket.id, exc.status)
-        return thread
-
-    # --- claim and close -----------------------------------------------------------------
-
-    async def ticket_in(self, interaction: discord.Interaction[Any]) -> Ticket:
-        """The open ticket of the channel the interaction came from."""
-        ticket = await self.store.open_ticket_in(self.bot.home_guild_id, interaction.channel_id)
-        if ticket is None:
-            raise UserFacingError("This ticket is already closed.")
-        return ticket
-
     async def claim(self, interaction: discord.Interaction[Any]) -> None:
         _, member = _context(interaction)
-        if not self.is_board(member):
-            raise UserFacingError("Only the board can claim tickets.")
-        ticket = await self.ticket_in(interaction)
-        holder = await self.store.claim(ticket.id, member.id)
-        if holder is not None:
-            raise UserFacingError(f"This ticket was already claimed by <@{holder}>.")
+        await self.service.claim(member, interaction.channel_id)
         await interaction.response.send_message(
             embed=info_embed("Ticket claimed", Trusted(f"{member.mention} takes care of it.")),
             allowed_mentions=NO_MENTIONS,
         )
 
-    def ensure_can_close(self, member: discord.Member, ticket: Ticket) -> None:
-        if member.id != ticket.author_id and not self.is_board(member):
-            raise UserFacingError("Only the author and the board can close this ticket.")
-
     async def request_close(self, interaction: discord.Interaction[Any]) -> None:
         _, member = _context(interaction)
-        ticket = await self.ticket_in(interaction)
-        self.ensure_can_close(member, ticket)
+        await self.service.check_close(member, interaction.channel_id)
         await interaction.response.send_modal(
             TicketModal(self, "Close the ticket", "Reason", self.close, max_length=500)
         )
@@ -360,118 +248,14 @@ class Tickets(commands.Cog):
         place = interaction.channel
         if not isinstance(place, TicketPlace):
             raise UserFacingError("This ticket is already closed.")
-        ticket = await self.ticket_in(interaction)
-        self.ensure_can_close(member, ticket)
         await interaction.response.defer(ephemeral=True, thinking=True)
-        closed_at = self.clock()
-        transcript = await self.transcript(guild, place, ticket, member, closed_at, reason)
-        if not await self.store.close(ticket.id, closed_at, member.id, reason, transcript):
-            raise UserFacingError("This ticket is already closed.")
-        archived = await self.archive(guild, ticket, member, reason, transcript)
-        note = "" if archived else " The transcript is saved in the database only."
+        closed = await self.service.close(guild, member, place, reason)
+        note = "" if closed.archived else " The transcript is saved in the database only."
         await interaction.followup.send(
-            embed=success_embed("Ticket closed", f"Ticket #{ticket.id} was closed.{note}"),
+            embed=success_embed("Ticket closed", f"Ticket #{closed.ticket.id} was closed.{note}"),
             ephemeral=True,
         )
-        await self.retire(place, member, reason)
-
-    async def transcript(
-        self,
-        guild: discord.Guild,
-        place: TicketPlace,
-        ticket: Ticket,
-        closer: discord.Member,
-        closed_at: datetime,
-        reason: str,
-    ) -> str:
-        limit = self.cfg.transcript_message_limit
-        unreadable = False
-        try:
-            messages = [
-                transcript_message(message)
-                async for message in place.history(limit=limit + 1, oldest_first=True)
-            ]
-        except discord.HTTPException as exc:
-            # Closing must not depend on the history: the place still has to be retired.
-            log.warning("Could not read ticket %s history: HTTP %s", ticket.id, exc.status)
-            messages, unreadable = [], True
-
-        def name_of(user_id: int | None) -> str:
-            member = guild.get_member(user_id) if user_id is not None else None
-            return person(member.name if member else None, user_id)
-
-        header = TranscriptHeader(
-            ticket_id=ticket.id,
-            category=TicketCategory(ticket.category),
-            author=name_of(ticket.author_id),
-            opened_at=ticket.opened_at,
-            closed_at=closed_at,
-            closed_by=person(closer.name, closer.id),
-            reason=reason,
-            claimed_by=name_of(ticket.claimed_by) if ticket.claimed_by else None,
-        )
-        return format_transcript(
-            header,
-            messages[:limit],
-            self.bot.config.tz,
-            truncated=len(messages) > limit,
-            unreadable=unreadable,
-        )
-
-    async def archive(
-        self,
-        guild: discord.Guild,
-        ticket: Ticket,
-        closer: discord.Member,
-        reason: str,
-        transcript: str,
-    ) -> bool:
-        """Post the transcript to the archive channel. False if that was not possible."""
-        channel = guild.get_channel(self.cfg.archive_channel or 0)
-        if not isinstance(channel, discord.TextChannel) or not channel.permissions_for(
-            guild.me
-        ).is_superset(ARCHIVE_PERMISSIONS):
-            return False
-        category = TicketCategory(ticket.category)
-        file = discord.File(
-            io.BytesIO(transcript.encode("utf-8")), filename=f"ticket-{ticket.id}.txt"
-        )
-        try:
-            await channel.send(
-                embed=make_embed(
-                    ticket_title(ticket.id, category),
-                    fields=[
-                        ("Author", Trusted(f"<@{ticket.author_id}>"), True),
-                        ("Closed by", Trusted(closer.mention), True),
-                        ("Reason", reason, False),
-                    ],
-                    colour=Colour.LOG,
-                ),
-                file=file,
-                allowed_mentions=NO_MENTIONS,
-            )
-        except discord.HTTPException as exc:
-            log.warning("Could not archive ticket %s: HTTP %s", ticket.id, exc.status)
-            return False
-        return True
-
-    async def retire(self, place: TicketPlace, closer: discord.Member, reason: str) -> None:
-        """Lock and archive a ticket thread, or delete a ticket channel."""
-        try:
-            if isinstance(place, discord.Thread):
-                await place.send(
-                    embed=info_embed(
-                        "Ticket closed",
-                        Trusted(f"Closed by {closer.mention}."),
-                        fields=[("Reason", reason, False)],
-                    ),
-                    allowed_mentions=NO_MENTIONS,
-                )
-                await place.edit(archived=True, locked=True, reason=AUDIT_REASON)
-            else:
-                await place.delete(reason=AUDIT_REASON)
-        except discord.HTTPException as exc:
-            log.warning("Could not retire ticket channel %s: HTTP %s", place.id, exc.status)
+        await self.service.retire(place, member, reason)
 
     # --- anonymous reports ---------------------------------------------------------------
 
@@ -505,9 +289,7 @@ class Tickets(commands.Cog):
         await interaction.response.defer(ephemeral=True, thinking=True)
         # The lock keeps two reports of one person from both passing the limit check.
         async with self.report_lock:
-            report_id = await self.store.add_report_within_limit(
-                guild.id, digest, now, since, self.cfg.anonymous_limit
-            )
+            report_id = await self._add_report_within_limit(guild.id, digest, now, since)
         if report_id is None:
             raise UserFacingError(
                 f"You can send at most {self.cfg.anonymous_limit} anonymous reports "
@@ -524,13 +306,41 @@ class Tickets(commands.Cog):
                 allowed_mentions=NO_MENTIONS,
             )
         except discord.HTTPException:
-            await self.store.delete_report(report_id)
+            async with self.bot.db() as session, session.begin():
+                await session.execute(
+                    delete(AnonymousReport).where(AnonymousReport.id == report_id)
+                )
             raise UserFacingError("The report could not be sent. Please try again.") from None
-        await self.store.set_report_message(report_id, message.id)
+        async with self.bot.db() as session, session.begin():
+            await session.execute(
+                update(AnonymousReport)
+                .where(AnonymousReport.id == report_id)
+                .values(message_id=message.id)
+            )
         await interaction.followup.send(
             embed=success_embed("Report sent", "The board got your report without your name."),
             ephemeral=True,
         )
+
+    async def _add_report_within_limit(
+        self, guild_id: int, digest: str, now: datetime, since: datetime
+    ) -> int | None:
+        """Record a report unless the reporter is over the limit. Returns its ID."""
+        async with self.bot.db() as session, session.begin():
+            count = await session.scalar(
+                select(func.count())
+                .select_from(AnonymousReport)
+                .where(
+                    AnonymousReport.guild_id == guild_id,
+                    AnonymousReport.reporter_hash == digest,
+                    AnonymousReport.created_at >= since,
+                )
+            )
+            if (count or 0) >= self.cfg.anonymous_limit:
+                return None
+            row = AnonymousReport(guild_id=guild_id, reporter_hash=digest, created_at=now)
+            session.add(row)
+        return row.id
 
 
 __all__ = ["ControlsView", "PanelView", "Tickets"]
