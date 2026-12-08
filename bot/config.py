@@ -42,12 +42,24 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///data/puszek.db"
     log_level: LogLevel = "INFO"
     config_path: Path = Path("config.yaml")
+    # Secret salt for hashing the authors of anonymous ticket reports. Without it
+    # anonymous reports are off.
+    ticket_hash_salt: SecretStr | None = None
 
     @field_validator("discord_token")
     @classmethod
     def _token_not_blank(cls, value: SecretStr) -> SecretStr:
         if not value.get_secret_value().strip():
             raise ValueError("must not be empty")
+        return value
+
+    @field_validator("ticket_hash_salt")
+    @classmethod
+    def _salt_long_enough(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None or not value.get_secret_value().strip():
+            return None
+        if len(value.get_secret_value()) < 32:
+            raise ValueError("must have at least 32 characters")
         return value
 
     @field_validator("log_level", mode="before")
@@ -414,6 +426,37 @@ class AntiraidConfig(_Strict):
     backup_hour_utc: int = Field(default=3, ge=0, le=23)
 
 
+class TicketsConfig(_Strict):
+    """Tickets module. Tickets are private threads in ``parent_channel`` (mode
+    ``thread``) or channels in ``category`` (mode ``channel``), visible to the author
+    and ``roles.board``."""
+
+    mode: Literal["thread", "channel"] = "thread"
+    # Posted by /tickets panel post above the buttons
+    panel_title: str = Field(default="Contact the board", min_length=1, max_length=256)
+    panel_text: str = Field(
+        default=(
+            "Pick a category to open a private ticket that only you and the board can see. "
+            "To report a violation without your name, use **Report anonymously**."
+        ),
+        min_length=1,
+        max_length=4000,
+    )
+    # Text channel the private threads are created in (mode "thread")
+    parent_channel: PositiveInt | None = None
+    # Category the ticket channels are created in (mode "channel")
+    category: PositiveInt | None = None
+    # Transcripts of closed tickets are posted here as .txt files
+    archive_channel: PositiveInt | None = None
+    # Anonymous violation reports are posted here (board only)
+    reports_channel: PositiveInt | None = None
+    # Anonymous reports per person within the window
+    anonymous_limit: int = Field(default=3, ge=1, le=50)
+    anonymous_window_hours: int = Field(default=24, ge=1, le=720)
+    # Messages included in a transcript (the oldest ones)
+    transcript_message_limit: int = Field(default=2000, ge=10, le=10_000)
+
+
 class BotConfig(_Strict):
     """Server layout loaded from ``config.yaml``."""
 
@@ -428,6 +471,7 @@ class BotConfig(_Strict):
     onboarding: OnboardingConfig = Field(default_factory=OnboardingConfig)
     automod: AutomodConfig = Field(default_factory=AutomodConfig)
     antiraid: AntiraidConfig = Field(default_factory=AntiraidConfig)
+    tickets: TicketsConfig = Field(default_factory=TicketsConfig)
     # IANA time zone for dates typed in commands (events, scheduled announcements)
     timezone: str = "Europe/Warsaw"
 

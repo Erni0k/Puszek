@@ -185,6 +185,28 @@ antiraid:
   backup_keep: 14
   backup_hour_utc: 3
 
+# Tickets module. Tickets are visible only to their author and roles.board.
+tickets:
+  # "thread": private threads in parent_channel (needs Create Private Threads)
+  # "channel": text channels in category (needs Manage Channels)
+  mode: thread
+  parent_channel: null
+  category: null
+  # Closed tickets: transcript (.txt) posted here; always also stored in the database
+  archive_channel: null
+  # Anonymous violation reports (board only). Also needs TICKET_HASH_SALT in .env.
+  reports_channel: null
+  # Anonymous reports per person within the window
+  anonymous_limit: 3
+  anonymous_window_hours: 24
+  # Oldest messages kept in a transcript
+  transcript_message_limit: 2000
+  # Posted by /tickets panel post above the buttons
+  panel_title: "Contact the board"
+  panel_text: >-
+    Pick a category to open a private ticket that only you and the board can see.
+    To report a violation without your name, use **Report anonymously**.
+
 # Time zone for dates typed in /event create and /announce (IANA name)
 timezone: "Europe/Warsaw"
 

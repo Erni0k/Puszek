@@ -44,7 +44,9 @@ are implemented.
 | View Audit Log | logging, anti-nuke |
 | Manage Roles, Manage Channels | anti-nuke (removing roles), `/backup restore` (recreating roles and channels) |
 | Manage Server | automod: syncing Discord AutoMod rules (only with `automod.native.enabled`); invite lookups do not need it |
-| Create Private Threads, Manage Threads, Send Messages in Threads | tickets |
+| Create Private Threads, Send Messages in Threads, Read Message History | tickets (mode `thread`) |
+| Manage Channels, Read Message History | tickets (mode `channel`: creating and deleting ticket channels) |
+| Attach Files | tickets (transcripts in `tickets.archive_channel`) |
 | Manage Events | events (creating, starting and ending Discord scheduled events) |
 | Attach Files | logging (bulk deletions as a `.txt` file) |
 | Add Reactions, Use External Emojis | starboard |
@@ -78,6 +80,7 @@ All commands are slash commands and only work on the home server. Levels: **admi
 | `/announce` | admin | announcements |
 | `/announcements list`, `/announcements cancel` | admin | announcements |
 | `/poll create`, `/poll close` | moderator | announcements |
+| `/tickets panel post` | admin | tickets |
 
 Each module's section below describes its commands and options.
 
@@ -94,6 +97,7 @@ Two files, both ignored by git:
   | `DATABASE_URL` | no | `sqlite+aiosqlite:///data/puszek.db` |
   | `LOG_LEVEL` | no | `INFO` |
   | `CONFIG_PATH` | no | `config.yaml` |
+  | `TICKET_HASH_SALT` | no | empty (anonymous ticket reports off) |
 
 - `config.yaml` - channel IDs (including log channels), board and moderator roles,
   thresholds, cooldowns, the time zone and the outgoing HTTP domain allowlist. Copy from
@@ -432,6 +436,49 @@ refused.
   closes (automatically at the end, or with `/poll close`) the message shows the counts,
   percentages and winner. Public polls also list who voted for what; anonymous polls never
   show voters and their individual votes are deleted from the database when they close.
+
+### Tickets
+
+`/tickets panel post [channel]` (admin) posts a panel with one button per category:
+**Question for the board**, **Report a violation**, **Appeal a penalty** and **Proposal**,
+plus **Report anonymously**. A button opens a form; the answer starts the ticket.
+
+| Key | Meaning |
+| --- | --- |
+| `tickets.mode` | `thread` (default): a private thread in `tickets.parent_channel`. `channel`: a text channel in `tickets.category`. |
+| `tickets.parent_channel` | Text channel for ticket threads. Members need View Channel there (they can be denied Send Messages) and the board too, or they cannot be added to threads. |
+| `tickets.category` | Category for ticket channels. Each channel gets its own permissions: hidden from `@everyone`, open to the author, the `roles.board` roles and the bot. |
+| `tickets.archive_channel` | Board-only channel for transcripts. Without it, transcripts are stored in the database only. |
+| `tickets.reports_channel` | Board-only channel for anonymous reports. |
+| `tickets.anonymous_limit`, `tickets.anonymous_window_hours` | Anonymous reports per person in the window (default 3 per 24 h) |
+| `tickets.transcript_message_limit` | Messages in a transcript (the oldest ones, default 2000) |
+| `tickets.panel_title`, `tickets.panel_text` | Text above the panel buttons |
+
+These are set in `config.yaml` only, not with `/config set`.
+
+- **Who sees a ticket.** The author and members with a `roles.board` role. In thread mode
+  the board members are added to the thread when it opens (people who join the board later
+  are not); members with Manage Threads or Administrator see every private thread, and
+  Administrator sees every channel, so do not give those to anyone outside the board. The
+  thread or channel name is the category and number (e.g. `appeal-0007`), never the
+  author's name.
+- **Limit.** One open ticket per person and category, enforced by the database. If the
+  open ticket's thread or channel was deleted (or the ticket was never given one within
+  5 minutes), opening a new ticket closes the old one automatically with the reason
+  "Ticket place missing" and posts it to `tickets.archive_channel`.
+- **Claim and Close.** Every ticket starts with **Claim** (board only; shows who handles
+  it) and **Close** (author or board, asks for a reason). Closing stores a `.txt`
+  transcript in the database and posts it with the reason to `tickets.archive_channel`.
+  Ticket threads are then locked and archived; ticket channels are deleted. If that
+  fails, the person closing is told to do it by hand. Transcripts
+  list time (in `timezone`), author name and ID, text, embeds and attachment links;
+  tokens and passwords are redacted like in the logs.
+- **Anonymous reports.** The form's text is posted to `tickets.reports_channel` as
+  "Anonymous report #N" without the author. The bot stores only an HMAC-SHA256 of the
+  author's ID keyed with `TICKET_HASH_SALT` (from `.env`, never in `config.yaml`) to
+  enforce `tickets.anonymous_limit`; nobody can recover the author from it without the
+  salt, and the author is never logged. Without the salt or the channel, the button tells
+  members to open a ticket instead.
 
 Staff levels: members with a `roles.board` role (and the server owner) are **admin**
 (`/config`, `/module`); members with a `roles.moderators` role are **moderator**.
