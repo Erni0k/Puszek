@@ -6,7 +6,7 @@ import enum
 import hashlib
 import hmac
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, tzinfo
 
 import discord
@@ -104,8 +104,8 @@ class TranscriptMessage:
     created_at: datetime
     author: str
     content: str
-    attachments: Sequence[str] = field(default_factory=tuple)
-    embeds: Sequence[str] = field(default_factory=tuple)
+    attachments: Sequence[str] = ()
+    embeds: Sequence[str] = ()
 
 
 @dataclass(frozen=True, slots=True)

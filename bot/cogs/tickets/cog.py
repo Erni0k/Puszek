@@ -231,13 +231,13 @@ class Tickets(commands.Cog):
         """Where tickets are created. Raises when the module is not configured."""
         if self.cfg.mode == "thread":
             parent = guild.get_channel(self.cfg.parent_channel or 0)
-            if not isinstance(parent, discord.TextChannel):
-                raise UserFacingError("Tickets are not set up yet. Please contact the board.")
-            return parent
-        category = guild.get_channel(self.cfg.category or 0)
-        if not isinstance(category, discord.CategoryChannel):
-            raise UserFacingError("Tickets are not set up yet. Please contact the board.")
-        return category
+            if isinstance(parent, discord.TextChannel):
+                return parent
+        else:
+            category = guild.get_channel(self.cfg.category or 0)
+            if isinstance(category, discord.CategoryChannel):
+                return category
+        raise UserFacingError("Tickets are not set up yet. Please contact the board.")
 
     async def ensure_no_open_ticket(
         self, guild: discord.Guild, author_id: int, category: TicketCategory

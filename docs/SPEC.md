@@ -17,6 +17,7 @@ Each module is a separate cog in `bot/cogs/` with its own migration and tests.
 | automod | Spam (rate, duplicates, emoji, caps), phishing domains, invites, compromised accounts, dangerous attachments and pasted secrets; syncs Discord AutoMod rules, which stay the first layer. Replaces MEE6 and Carl-bot automod. |
 | events | Club events as Discord scheduled events with a sign-up button, DM reminders 24 h and 1 h before (restart-safe), weekly repeats, check-in during the event and a CSV attendance export for the board. |
 | announcements | `/announce` with a form, ephemeral preview, one optional role ping and scheduling; button polls (optionally anonymous) with results after closing. |
+| tickets | `/tickets panel post` with a button per category (question for the board, violation report, appeal, proposal); tickets in private threads or channels visible only to the author and the board, one open ticket per person and category, Claim and Close (with a reason), `.txt` transcripts in the archive channel and the database; anonymous violation reports with the author stored only as a salted hash for rate limiting. |
 | antiraid | Join spike lockdown, anti-nuke limits on destructive actions, alerts for new bots, webhooks and Administrator grants, daily structure backups with owner-only restore. |
 
 ## P1 - required for launch
@@ -30,7 +31,6 @@ Each module is a separate cog in `bot/cogs/` with its own migration and tests.
 
 | Module | Description |
 | --- | --- |
-| tickets | Support tickets in private threads. |
 | news | Security news and CVE feeds (RSS) posted to a channel. |
 | knowledge | Knowledge base with tags (`/tag`). |
 
