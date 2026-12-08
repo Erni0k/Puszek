@@ -1,0 +1,486 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+from zoneinfo import ZoneInfo
+
+import discord
+import pytest
+from pydantic import SecretStr, ValidationError
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from bot.cogs.tickets.cog import Tickets
+from bot.cogs.tickets.logic import (
+    TicketCategory,
+    TranscriptHeader,
+    TranscriptMessage,
+    format_transcript,
+    reporter_hash,
+    thread_members,
+    ticket_name,
+    ticket_overwrites,
+)
+from bot.cogs.tickets.models import AnonymousReport, Ticket
+from bot.config import BotConfig, Settings
+from bot.core.errors import UserFacingError
+from bot.db.base import Base, create_engine, create_session_factory
+
+NOW = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+GUILD_ID = 42
+BOARD_ROLE = 600
+OTHER_ROLE = 601
+PARENT_ID = 700
+CATEGORY_ID = 701
+ARCHIVE_ID = 702
+REPORTS_ID = 703
+THREAD_ID = 800
+SALT = "s" * 32
+AUTHOR_ID = 10
+BOARD_ID = 20
+STRANGER_ID = 30
+
+
+class Clock:
+    def __init__(self, now: datetime = NOW) -> None:
+        self.now = now
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+@pytest.fixture
+async def db(tmp_path):
+    engine = create_engine(f"sqlite+aiosqlite:///{tmp_path / 'test.db'}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield create_session_factory(engine)
+    await engine.dispose()
+
+
+def make_role(role_id: int, members=()) -> MagicMock:
+    role = MagicMock(spec=discord.Role)
+    role.id = role_id
+    role.members = list(members)
+    return role
+
+
+def make_member(guild, member_id: int, *, roles=(), bot: bool = False) -> MagicMock:
+    member = MagicMock(spec=discord.Member)
+    member.id = member_id
+    member.name = f"user{member_id}"
+    member.mention = f"<@{member_id}>"
+    member.guild = guild
+    member.roles = [SimpleNamespace(id=r) for r in roles]
+    member.bot = bot
+    return member
+
+
+def make_channel(cls, channel_id: int, guild) -> MagicMock:
+    channel = MagicMock(spec=cls)
+    channel.id = channel_id
+    channel.guild = guild
+    channel.mention = f"<#{channel_id}>"
+    channel.permissions_for.return_value = discord.Permissions.all()
+    channel.send = AsyncMock(return_value=SimpleNamespace(id=9000, jump_url="https://x"))
+    return channel
+
+
+def history_of(messages):
+    async def history(**kwargs):
+        for message in messages[: kwargs["limit"]]:
+            yield message
+
+    return history
+
+
+def build_env(db, *, mode: str = "thread", salt: str | None = SALT) -> SimpleNamespace:
+    guild = MagicMock(spec=discord.Guild)
+    guild.id = GUILD_ID
+    guild.owner_id = 1
+    guild.me = make_member(guild, 999, bot=True)
+    guild.default_role = make_role(GUILD_ID)
+
+    author = make_member(guild, AUTHOR_ID)
+    board = make_member(guild, BOARD_ID, roles=[BOARD_ROLE])
+    stranger = make_member(guild, STRANGER_ID)
+    board_role = make_role(BOARD_ROLE, [board, make_member(guild, 998, bot=True)])
+    guild.get_role.side_effect = {BOARD_ROLE: board_role}.get
+    guild.get_member.side_effect = {m.id: m for m in (author, board, stranger)}.get
+
+    thread = make_channel(discord.Thread, THREAD_ID, guild)
+    thread.add_user = AsyncMock()
+    thread.edit = AsyncMock()
+    thread.history = history_of([])
+    parent = make_channel(discord.TextChannel, PARENT_ID, guild)
+    parent.create_thread = AsyncMock(return_value=thread)
+    category = make_channel(discord.CategoryChannel, CATEGORY_ID, guild)
+    ticket_channel = make_channel(discord.TextChannel, THREAD_ID, guild)
+    ticket_channel.delete = AsyncMock()
+    ticket_channel.history = history_of([])
+    guild.create_text_channel = AsyncMock(return_value=ticket_channel)
+    archive = make_channel(discord.TextChannel, ARCHIVE_ID, guild)
+    reports = make_channel(discord.TextChannel, REPORTS_ID, guild)
+    channels = {
+        PARENT_ID: parent,
+        CATEGORY_ID: category,
+        ARCHIVE_ID: archive,
+        REPORTS_ID: reports,
+    }
+    guild.get_channel.side_effect = channels.get
+
+    config = BotConfig.model_validate(
+        {
+            "roles": {"board": [BOARD_ROLE]},
+            "timezone": "UTC",
+            "tickets": {
+                "mode": mode,
+                "parent_channel": PARENT_ID,
+                "category": CATEGORY_ID,
+                "archive_channel": ARCHIVE_ID,
+                "reports_channel": REPORTS_ID,
+                "anonymous_limit": 2,
+                "anonymous_window_hours": 24,
+                "transcript_message_limit": 10,
+            },
+        }
+    )
+    bot = SimpleNamespace(
+        db=db,
+        config=config,
+        settings=SimpleNamespace(ticket_hash_salt=SecretStr(salt) if salt else None),
+        home_guild_id=GUILD_ID,
+        modules=SimpleNamespace(is_enabled_for=lambda obj: True),
+    )
+    clock = Clock()
+    return SimpleNamespace(
+        bot=bot,
+        cog=Tickets(bot, clock),
+        clock=clock,
+        guild=guild,
+        author=author,
+        board=board,
+        board_role=board_role,
+        stranger=stranger,
+        parent=parent,
+        thread=thread,
+        ticket_channel=ticket_channel,
+        archive=archive,
+        reports=reports,
+        db=db,
+    )
+
+
+@pytest.fixture
+def env(db) -> SimpleNamespace:
+    return build_env(db)
+
+
+def interaction(env, user, channel=None) -> MagicMock:
+    inter = MagicMock()
+    inter.guild = env.guild
+    inter.guild_id = GUILD_ID
+    inter.user = user
+    inter.channel = channel
+    inter.channel_id = channel.id if channel is not None else None
+    inter.response.send_modal = AsyncMock()
+    inter.response.defer = AsyncMock()
+    inter.response.send_message = AsyncMock()
+    inter.followup.send = AsyncMock()
+    return inter
+
+
+async def open_ticket(env, category=TicketCategory.QUESTION, user=None) -> Ticket:
+    user = user or env.author
+    return await env.cog.open_ticket(interaction(env, user), category, "Help me")
+
+
+async def tickets(db) -> list[Ticket]:
+    async with db() as session:
+        return list(await session.scalars(select(Ticket).order_by(Ticket.id)))
+
+
+# --- logic -------------------------------------------------------------------------------
+
+
+def test_ticket_name_has_no_user_name() -> None:
+    assert ticket_name(7, TicketCategory.APPEAL) == "appeal-0007"
+
+
+def test_overwrites_hide_ticket_from_everyone_but_author_board_and_bot(env) -> None:
+    overwrites = ticket_overwrites(
+        env.guild.default_role, env.author, [env.board_role], env.guild.me
+    )
+    assert overwrites[env.guild.default_role].view_channel is False
+    for target in (env.author, env.board_role, env.guild.me):
+        allow, deny = overwrites[target].pair()
+        assert allow.view_channel and allow.send_messages and allow.read_message_history
+        assert not deny.value
+    assert set(overwrites) == {env.guild.default_role, env.author, env.board_role, env.guild.me}
+
+
+def test_overwrites_grant_no_moderation_permissions(env) -> None:
+    overwrites = ticket_overwrites(
+        env.guild.default_role, env.author, [env.board_role], env.guild.me
+    )
+    allow, _ = overwrites[env.author].pair()
+    assert not allow.manage_messages and not allow.manage_channels
+    assert not allow.mention_everyone and not allow.manage_threads
+
+
+def test_thread_members_are_author_and_human_board_members_once(env) -> None:
+    second_role = make_role(OTHER_ROLE, [env.board, env.author])
+    members = thread_members(env.author, [env.board_role, second_role])
+    assert [m.id for m in members] == [AUTHOR_ID, BOARD_ID]
+
+
+def test_reporter_hash_is_keyed_and_stable() -> None:
+    digest = reporter_hash(SALT, GUILD_ID, AUTHOR_ID)
+    assert digest == reporter_hash(SALT, GUILD_ID, AUTHOR_ID)
+    assert len(digest) == 64
+    assert str(AUTHOR_ID) not in digest
+    assert digest != reporter_hash("t" * 32, GUILD_ID, AUTHOR_ID)
+    assert digest != reporter_hash(SALT, GUILD_ID, AUTHOR_ID + 1)
+
+
+def header(**overrides) -> TranscriptHeader:
+    values = {
+        "ticket_id": 3,
+        "category": TicketCategory.VIOLATION,
+        "author": "alice (10)",
+        "opened_at": NOW,
+        "closed_at": NOW + timedelta(hours=1),
+        "closed_by": "bob (20)",
+        "reason": "Solved",
+        "claimed_by": "bob (20)",
+    }
+    values.update(overrides)
+    return TranscriptHeader(**values)
+
+
+def test_transcript_format() -> None:
+    messages = [
+        TranscriptMessage(NOW, "alice (10)", "Hello\nsecond line"),
+        TranscriptMessage(
+            NOW + timedelta(minutes=5),
+            "bob (20)",
+            "",
+            attachments=["log.txt https://cdn/log.txt"],
+            embeds=["Ticket #3 - Help me"],
+        ),
+    ]
+    text = format_transcript(header(), messages, ZoneInfo("Europe/Warsaw"))
+    assert text == (
+        "Ticket #3 - Report a violation\n"
+        "Author: alice (10)\n"
+        "Opened: 2026-12-09 13:00:00 CET\n"
+        "Claimed by: bob (20)\n"
+        "Closed: 2026-12-09 14:00:00 CET by bob (20)\n"
+        "Reason: Solved\n"
+        "Messages: 2\n" + "-" * 60 + "\n"
+        "[2026-12-09 13:00:00 CET] alice (10): Hello\n"
+        "    second line\n"
+        "[2026-12-09 13:05:00 CET] bob (20):\n"
+        "    [embed] Ticket #3 - Help me\n"
+        "    [attachment] log.txt https://cdn/log.txt\n"
+    )
+
+
+def test_transcript_marks_truncation_and_missing_claim() -> None:
+    text = format_transcript(
+        header(claimed_by=None), [TranscriptMessage(NOW, "a (1)", "x")], UTC, truncated=True
+    )
+    assert "Claimed by: -\n" in text
+    assert "Messages: 1 (only the oldest shown)\n" in text
+
+
+def test_transcript_redacts_secrets() -> None:
+    token = "ghp_" + "a1B2c3D4e5" * 4
+    text = format_transcript(
+        header(reason=f"leaked {token}"), [TranscriptMessage(NOW, "a (1)", token)], UTC
+    )
+    assert token not in text
+
+
+def test_salt_must_be_long_enough(monkeypatch) -> None:
+    monkeypatch.setenv("DISCORD_TOKEN", "x")
+    monkeypatch.setenv("GUILD_ID", "1")
+    monkeypatch.setenv("TICKET_HASH_SALT", "short")
+    with pytest.raises(ValidationError):
+        Settings()
+    monkeypatch.setenv("TICKET_HASH_SALT", "")
+    assert Settings().ticket_hash_salt is None
+    monkeypatch.setenv("TICKET_HASH_SALT", SALT)
+    assert Settings().ticket_hash_salt.get_secret_value() == SALT
+
+
+# --- opening and limits ------------------------------------------------------------------
+
+
+async def test_thread_ticket_is_private_and_has_author_and_board(env) -> None:
+    ticket = await open_ticket(env)
+    kwargs = env.parent.create_thread.await_args.kwargs
+    assert kwargs["type"] is discord.ChannelType.private_thread
+    assert kwargs["invitable"] is False
+    assert kwargs["name"] == f"question-{ticket.id:04d}"
+    added = [call.args[0].id for call in env.thread.add_user.await_args_list]
+    assert added == [AUTHOR_ID, BOARD_ID]
+    assert ticket.channel_id == THREAD_ID
+    sent = env.thread.send.await_args.kwargs
+    assert sent["allowed_mentions"].roles is False
+    assert sent["allowed_mentions"].everyone is False
+
+
+async def test_channel_ticket_gets_private_overwrites(db) -> None:
+    env = build_env(db, mode="channel")
+    await open_ticket(env)
+    kwargs = env.guild.create_text_channel.await_args.kwargs
+    overwrites = kwargs["overwrites"]
+    assert overwrites[env.guild.default_role].view_channel is False
+    assert overwrites[env.author].view_channel is True
+    assert overwrites[env.board_role].view_channel is True
+    assert kwargs["category"].id == CATEGORY_ID
+
+
+async def test_one_open_ticket_per_category(env) -> None:
+    await open_ticket(env)
+    with pytest.raises(UserFacingError, match="already have an open ticket"):
+        await open_ticket(env)
+    with pytest.raises(UserFacingError, match="already have an open ticket"):
+        await env.cog.start_ticket(interaction(env, env.author), TicketCategory.QUESTION)
+    await open_ticket(env, TicketCategory.PROPOSAL)
+    await open_ticket(env, user=env.stranger)
+    assert len(await tickets(env.db)) == 3
+
+
+async def test_database_allows_only_one_open_ticket(env) -> None:
+    async with env.db() as session, session.begin():
+        session.add(Ticket(guild_id=GUILD_ID, category="question", author_id=1, opened_at=NOW))
+    with pytest.raises(IntegrityError):
+        async with env.db() as session, session.begin():
+            session.add(Ticket(guild_id=GUILD_ID, category="question", author_id=1, opened_at=NOW))
+    async with env.db() as session, session.begin():
+        session.add(
+            Ticket(
+                guild_id=GUILD_ID, category="question", author_id=1, opened_at=NOW, closed_at=NOW
+            )
+        )
+
+
+async def test_new_ticket_allowed_after_closing(env) -> None:
+    await open_ticket(env)
+    await env.cog.close(interaction(env, env.author, env.thread), "Done")
+    await open_ticket(env)
+    assert [t.closed_at is None for t in await tickets(env.db)] == [False, True]
+
+
+async def test_failed_creation_frees_the_slot(env) -> None:
+    env.parent.create_thread.side_effect = discord.HTTPException(
+        SimpleNamespace(status=403, reason="Forbidden"), "no"
+    )
+    with pytest.raises(UserFacingError, match="could not be created"):
+        await open_ticket(env)
+    assert await tickets(env.db) == []
+
+
+async def test_unconfigured_tickets_are_refused(env) -> None:
+    env.guild.get_channel.side_effect = {}.get
+    with pytest.raises(UserFacingError, match="not set up"):
+        await env.cog.start_ticket(interaction(env, env.author), TicketCategory.QUESTION)
+
+
+# --- claim and close ---------------------------------------------------------------------
+
+
+async def test_only_board_can_claim_and_only_once(env) -> None:
+    await open_ticket(env)
+    with pytest.raises(UserFacingError, match="Only the board"):
+        await env.cog.claim(interaction(env, env.author, env.thread))
+    await env.cog.claim(interaction(env, env.board, env.thread))
+    other = make_member(env.guild, 21, roles=[BOARD_ROLE])
+    with pytest.raises(UserFacingError, match="already claimed"):
+        await env.cog.claim(interaction(env, other, env.thread))
+    assert (await tickets(env.db))[0].claimed_by == BOARD_ID
+
+
+async def test_stranger_cannot_close(env) -> None:
+    await open_ticket(env)
+    with pytest.raises(UserFacingError, match="author and the board"):
+        await env.cog.request_close(interaction(env, env.stranger, env.thread))
+    with pytest.raises(UserFacingError, match="author and the board"):
+        await env.cog.close(interaction(env, env.stranger, env.thread), "x")
+
+
+async def test_close_saves_transcript_and_archives(env) -> None:
+    ticket = await open_ticket(env)
+    env.thread.history = history_of(
+        [
+            SimpleNamespace(
+                created_at=NOW,
+                author=SimpleNamespace(name="user10", id=AUTHOR_ID),
+                content="My question",
+                attachments=[],
+                embeds=[],
+            )
+        ]
+    )
+    await env.cog.close(interaction(env, env.board, env.thread), "Answered")
+
+    stored = (await tickets(env.db))[0]
+    assert stored.closed_by == BOARD_ID
+    assert stored.close_reason == "Answered"
+    assert "[2026-12-09 12:00:00 UTC] user10 (10): My question" in stored.transcript
+    assert "Reason: Answered" in stored.transcript
+
+    sent = env.archive.send.await_args.kwargs
+    assert sent["file"].filename == f"ticket-{ticket.id}.txt"
+    assert sent["file"].fp.getvalue().decode() == stored.transcript
+    env.thread.edit.assert_awaited_once()
+    assert env.thread.edit.await_args.kwargs["archived"] is True
+    assert env.thread.edit.await_args.kwargs["locked"] is True
+
+    with pytest.raises(UserFacingError, match="already closed"):
+        await env.cog.close(interaction(env, env.board, env.thread), "Again")
+
+
+async def test_close_keeps_transcript_without_archive_channel(db) -> None:
+    env = build_env(db, mode="channel")
+    env.guild.get_channel.side_effect = {CATEGORY_ID: env.guild.get_channel(CATEGORY_ID)}.get
+    await open_ticket(env)
+    inter = interaction(env, env.author, env.ticket_channel)
+    await env.cog.close(inter, "Done")
+    assert (await tickets(env.db))[0].transcript
+    assert "database only" in inter.followup.send.await_args.kwargs["embed"].description
+    env.ticket_channel.delete.assert_awaited_once()
+
+
+# --- anonymous reports -------------------------------------------------------------------
+
+
+async def test_anonymous_report_hides_author_and_stores_hash(env) -> None:
+    await env.cog.report(interaction(env, env.author), "Someone shares exam answers")
+    embed = env.reports.send.await_args.kwargs["embed"]
+    rendered = f"{embed.title} {embed.description} {embed.footer.text} {embed.fields}"
+    assert str(AUTHOR_ID) not in rendered and "user10" not in rendered
+    assert "Someone shares exam answers" in embed.description
+    async with env.db() as session:
+        row = await session.scalar(select(AnonymousReport))
+    assert row.reporter_hash == reporter_hash(SALT, GUILD_ID, AUTHOR_ID)
+    assert row.message_id == 9000
+
+
+async def test_anonymous_reports_are_limited_per_person(env) -> None:
+    for _ in range(2):
+        await env.cog.report(interaction(env, env.author), "report")
+    with pytest.raises(UserFacingError, match="at most 2"):
+        await env.cog.report(interaction(env, env.author), "report")
+    await env.cog.report(interaction(env, env.stranger), "report")
+    env.clock.now += timedelta(hours=25)
+    await env.cog.report(interaction(env, env.author), "report")
+
+
+async def test_anonymous_reports_need_salt(db) -> None:
+    env = build_env(db, salt=None)
+    with pytest.raises(UserFacingError, match="not available"):
+        await env.cog.start_anonymous(interaction(env, env.author))
