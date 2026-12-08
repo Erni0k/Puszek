@@ -154,9 +154,11 @@ def build_env(db, *, mode: str = "thread", salt: str | None = SALT) -> SimpleNam
         modules=SimpleNamespace(is_enabled_for=lambda obj: True),
     )
     clock = Clock()
+    cog = Tickets(bot, clock)
     return SimpleNamespace(
         bot=bot,
-        cog=Tickets(bot, clock),
+        cog=cog,
+        service=cog.service,
         clock=clock,
         guild=guild,
         author=author,
@@ -192,8 +194,12 @@ def interaction(env, user, channel=None) -> MagicMock:
 
 
 async def open_ticket(env, category=TicketCategory.QUESTION, user=None) -> Ticket:
-    user = user or env.author
-    return await env.cog.open_ticket(interaction(env, user), category, "Help me")
+    ticket, _ = await env.service.open(env.guild, user or env.author, category)
+    return ticket
+
+
+async def close(env, member, reason: str = "Done", place=None):
+    return await env.service.close(env.guild, member, place or env.thread, reason)
 
 
 async def tickets(db) -> list[Ticket]:
@@ -319,7 +325,9 @@ def test_salt_must_be_long_enough(monkeypatch) -> None:
 
 
 async def test_thread_ticket_is_private_and_has_author_and_board(env) -> None:
-    ticket = await open_ticket(env)
+    ticket = await env.cog.open_ticket(
+        interaction(env, env.author), TicketCategory.QUESTION, "Help me"
+    )
     kwargs = env.parent.create_thread.await_args.kwargs
     assert kwargs["type"] is discord.ChannelType.private_thread
     assert kwargs["invitable"] is False
@@ -348,7 +356,7 @@ async def test_one_open_ticket_per_category(env) -> None:
     with pytest.raises(UserFacingError, match="already have an open ticket"):
         await open_ticket(env)
     with pytest.raises(UserFacingError, match="already have an open ticket"):
-        await env.cog.start_ticket(interaction(env, env.author), TicketCategory.QUESTION)
+        await env.service.ensure_can_open(env.guild, AUTHOR_ID, TicketCategory.QUESTION)
     await open_ticket(env, TicketCategory.PROPOSAL)
     await open_ticket(env, user=env.stranger)
     assert len(await tickets(env.db)) == 3
@@ -370,7 +378,7 @@ async def test_database_allows_only_one_open_ticket(env) -> None:
 
 async def test_new_ticket_allowed_after_closing(env) -> None:
     await open_ticket(env)
-    await env.cog.close(interaction(env, env.author, env.thread), "Done")
+    await close(env, env.author)
     await open_ticket(env)
     assert [t.closed_at is None for t in await tickets(env.db)] == [False, True]
 
@@ -387,7 +395,7 @@ async def test_failed_creation_frees_the_slot(env) -> None:
 async def test_unconfigured_tickets_are_refused(env) -> None:
     env.guild.get_channel.side_effect = {}.get
     with pytest.raises(UserFacingError, match="not set up"):
-        await env.cog.start_ticket(interaction(env, env.author), TicketCategory.QUESTION)
+        await env.service.ensure_can_open(env.guild, AUTHOR_ID, TicketCategory.QUESTION)
 
 
 # --- claim and close ---------------------------------------------------------------------
@@ -396,30 +404,30 @@ async def test_unconfigured_tickets_are_refused(env) -> None:
 async def test_only_board_can_claim_and_only_once(env) -> None:
     await open_ticket(env)
     with pytest.raises(UserFacingError, match="Only the board"):
-        await env.cog.claim(interaction(env, env.author, env.thread))
-    await env.cog.claim(interaction(env, env.board, env.thread))
+        await env.service.claim(env.author, THREAD_ID)
+    await env.service.claim(env.board, THREAD_ID)
     other = make_member(env.guild, 21, roles=[BOARD_ROLE])
     with pytest.raises(UserFacingError, match="already claimed"):
-        await env.cog.claim(interaction(env, other, env.thread))
+        await env.service.claim(other, THREAD_ID)
     assert (await tickets(env.db))[0].claimed_by == BOARD_ID
 
 
 async def test_claim_race_names_the_actual_claimer(env) -> None:
     await open_ticket(env)
     stale = (await tickets(env.db))[0]
-    await env.cog.claim(interaction(env, env.board, env.thread))
-    env.cog.ticket_in = AsyncMock(return_value=stale)
+    await env.service.claim(env.board, THREAD_ID)
+    env.service.ticket_in = AsyncMock(return_value=stale)
     other = make_member(env.guild, 21, roles=[BOARD_ROLE])
     with pytest.raises(UserFacingError, match=f"already claimed by <@{BOARD_ID}>"):
-        await env.cog.claim(interaction(env, other, env.thread))
+        await env.service.claim(other, THREAD_ID)
 
 
 async def test_stranger_cannot_close(env) -> None:
     await open_ticket(env)
     with pytest.raises(UserFacingError, match="author and the board"):
-        await env.cog.request_close(interaction(env, env.stranger, env.thread))
+        await env.service.check_close(env.stranger, THREAD_ID)
     with pytest.raises(UserFacingError, match="author and the board"):
-        await env.cog.close(interaction(env, env.stranger, env.thread), "x")
+        await close(env, env.stranger)
 
 
 async def test_close_saves_transcript_and_archives(env) -> None:
@@ -435,7 +443,8 @@ async def test_close_saves_transcript_and_archives(env) -> None:
             )
         ]
     )
-    await env.cog.close(interaction(env, env.board, env.thread), "Answered")
+    closed = await close(env, env.board, "Answered")
+    assert closed.archived is True
 
     stored = (await tickets(env.db))[0]
     assert stored.closed_by == BOARD_ID
@@ -446,12 +455,16 @@ async def test_close_saves_transcript_and_archives(env) -> None:
     sent = env.archive.send.await_args.kwargs
     assert sent["file"].filename == f"ticket-{ticket.id}.txt"
     assert sent["file"].fp.getvalue().decode() == stored.transcript
+
+    with pytest.raises(UserFacingError, match="already closed"):
+        await close(env, env.board, "Again")
+
+
+async def test_retire_locks_and_archives_a_thread(env) -> None:
+    await env.service.retire(env.thread, env.board, "Done")
     env.thread.edit.assert_awaited_once()
     assert env.thread.edit.await_args.kwargs["archived"] is True
     assert env.thread.edit.await_args.kwargs["locked"] is True
-
-    with pytest.raises(UserFacingError, match="already closed"):
-        await env.cog.close(interaction(env, env.board, env.thread), "Again")
 
 
 def chat(count: int) -> list[SimpleNamespace]:
@@ -466,33 +479,44 @@ def chat(count: int) -> list[SimpleNamespace]:
 async def test_transcript_truncation_is_exact(env, count, expected) -> None:
     await open_ticket(env)
     env.thread.history = history_of(chat(count))
-    await env.cog.close(interaction(env, env.board, env.thread), "Done")
+    await close(env, env.board)
     transcript = (await tickets(env.db))[0].transcript
     assert expected in transcript
     assert "m9" in transcript and "m10" not in transcript
 
 
-async def test_close_retires_ticket_when_history_cannot_be_read(env) -> None:
+async def test_close_works_when_history_cannot_be_read(env) -> None:
     await open_ticket(env)
 
     def failing_history(**kwargs):
         raise discord.Forbidden(MagicMock(status=403), "Missing Access")
 
     env.thread.history = failing_history
-    await env.cog.close(interaction(env, env.board, env.thread), "Done")
+    await close(env, env.board)
     assert "Messages: could not be read" in (await tickets(env.db))[0].transcript
-    env.thread.edit.assert_awaited_once()
 
 
-async def test_close_keeps_transcript_without_archive_channel(db) -> None:
+async def test_cog_close_replies_before_deleting_the_channel(db) -> None:
     env = build_env(db, mode="channel")
     env.guild.get_channel.side_effect = {CATEGORY_ID: env.guild.get_channel(CATEGORY_ID)}.get
     await open_ticket(env)
     inter = interaction(env, env.author, env.ticket_channel)
+    order = []
+    inter.followup.send.side_effect = lambda *args, **kwargs: order.append("reply")
+    env.ticket_channel.delete.side_effect = lambda **kwargs: order.append("delete")
     await env.cog.close(inter, "Done")
+    inter.response.defer.assert_awaited_once()
     assert (await tickets(env.db))[0].transcript
     assert "database only" in inter.followup.send.await_args.kwargs["embed"].description
-    env.ticket_channel.delete.assert_awaited_once()
+    assert order == ["reply", "delete"]
+
+
+async def test_cog_claim_announces_the_claimer(env) -> None:
+    await open_ticket(env)
+    inter = interaction(env, env.board, env.thread)
+    await env.cog.claim(inter)
+    embed = inter.response.send_message.await_args.kwargs["embed"]
+    assert f"<@{BOARD_ID}>" in embed.description
 
 
 # --- anonymous reports -------------------------------------------------------------------
