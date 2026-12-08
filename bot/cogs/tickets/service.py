@@ -32,6 +32,7 @@ from bot.cogs.tickets.models import Ticket
 from bot.core.errors import UserFacingError
 from bot.core.permissions import StaffLevel, staff_level
 from bot.utils.embeds import Colour, Trusted, info_embed, make_embed
+from bot.utils.time import as_utc
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -257,7 +258,8 @@ class TicketService:
             ticket_id=ticket.id,
             category=TicketCategory(ticket.category),
             author=name_of(ticket.author_id),
-            opened_at=ticket.opened_at,
+            # SQLite returns naive datetimes; they are UTC.
+            opened_at=as_utc(ticket.opened_at),
             closed_at=closed_at,
             closed_by=person(closer.name, closer.id),
             reason=reason,

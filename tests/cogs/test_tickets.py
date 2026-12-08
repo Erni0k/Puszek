@@ -451,6 +451,7 @@ async def test_close_saves_transcript_and_archives(env) -> None:
     assert stored.close_reason == "Answered"
     assert "[2026-12-09 12:00:00 UTC] user10 (10): My question" in stored.transcript
     assert "Reason: Answered" in stored.transcript
+    assert "Opened: 2026-12-09 12:00:00 UTC" in stored.transcript
 
     sent = env.archive.send.await_args.kwargs
     assert sent["file"].filename == f"ticket-{ticket.id}.txt"
