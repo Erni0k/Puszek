@@ -542,6 +542,8 @@ class Tickets(commands.Cog):
         digest = reporter_hash(salt, guild.id, member.id)
         now = self.clock()
         since = now - timedelta(hours=self.cfg.anonymous_window_hours)
+        # Reports queue on the lock, so answer Discord before waiting on it.
+        await interaction.response.defer(ephemeral=True, thinking=True)
         async with self.report_lock:
             async with self.bot.db() as session:
                 count = await session.scalar(
@@ -583,7 +585,7 @@ class Tickets(commands.Cog):
                     .where(AnonymousReport.id == row.id)
                     .values(message_id=message.id)
                 )
-        await interaction.response.send_message(
+        await interaction.followup.send(
             embed=success_embed("Report sent", "The board got your report without your name."),
             ephemeral=True,
         )

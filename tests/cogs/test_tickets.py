@@ -469,7 +469,10 @@ async def test_close_keeps_transcript_without_archive_channel(db) -> None:
 
 
 async def test_anonymous_report_hides_author_and_stores_hash(env) -> None:
-    await env.cog.report(interaction(env, env.author), "Someone shares exam answers")
+    inter = interaction(env, env.author)
+    await env.cog.report(inter, "Someone shares exam answers")
+    inter.response.defer.assert_awaited_once()
+    assert inter.followup.send.await_args.kwargs["ephemeral"] is True
     embed = env.reports.send.await_args.kwargs["embed"]
     rendered = f"{embed.title} {embed.description} {embed.footer.text} {embed.fields}"
     assert str(AUTHOR_ID) not in rendered and "user10" not in rendered
