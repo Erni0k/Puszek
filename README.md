@@ -462,11 +462,15 @@ These are set in `config.yaml` only, not with `/config set`.
   Administrator sees every channel, so do not give those to anyone outside the board. The
   thread or channel name is the category and number (e.g. `appeal-0007`), never the
   author's name.
-- **Limit.** One open ticket per person and category, enforced by the database.
+- **Limit.** One open ticket per person and category, enforced by the database. If the
+  open ticket's thread or channel was deleted (or the ticket was never given one within
+  5 minutes), opening a new ticket closes the old one automatically with the reason
+  "Ticket place missing" and posts it to `tickets.archive_channel`.
 - **Claim and Close.** Every ticket starts with **Claim** (board only; shows who handles
   it) and **Close** (author or board, asks for a reason). Closing stores a `.txt`
   transcript in the database and posts it with the reason to `tickets.archive_channel`.
-  Ticket threads are then locked and archived; ticket channels are deleted. Transcripts
+  Ticket threads are then locked and archived; ticket channels are deleted. If that
+  fails, the person closing is told to do it by hand. Transcripts
   list time (in `timezone`), author name and ID, text, embeds and attachment links;
   tokens and passwords are redacted like in the logs.
 - **Anonymous reports.** The form's text is posted to `tickets.reports_channel` as
