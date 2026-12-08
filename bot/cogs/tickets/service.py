@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import io
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import discord
@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from bot.cogs.tickets.logic import (
     TicketCategory,
     TranscriptHeader,
+    TranscriptMessage,
     format_transcript,
     person,
     thread_members,
@@ -49,6 +50,9 @@ ARCHIVE_PERMISSIONS = discord.Permissions(
 )
 NO_MENTIONS = discord.AllowedMentions.none()
 AUDIT_REASON = "Ticket"
+ABANDONED_REASON = "Ticket place missing"
+# A ticket with no place yet may still be being created within this time.
+ABANDON_GRACE = timedelta(minutes=5)
 
 
 def _utcnow() -> datetime:
@@ -100,9 +104,12 @@ class TicketService:
         self, guild: discord.Guild, author_id: int, category: TicketCategory
     ) -> None:
         """Raise unless tickets are set up and the author has no open ticket in
-        ``category``."""
+        ``category``. An abandoned ticket in the way is closed first."""
         self.ticket_parent(guild)
         existing = await self._open_ticket_for(guild.id, author_id, category)
+        if existing is not None and await self._is_abandoned(guild, existing):
+            await self._close_abandoned(guild, existing)
+            existing = None
         if existing is not None:
             where = f" <#{existing.channel_id}>" if existing.channel_id else ""
             raise UserFacingError(
@@ -119,8 +126,9 @@ class TicketService:
         try:
             ticket = await self._add(guild.id, author.id, category)
         except IntegrityError:
+            # Raises for a real open ticket; an abandoned one is closed, so try again.
             await self.ensure_can_open(guild, author.id, category)
-            raise
+            ticket = await self._add(guild.id, author.id, category)
         try:
             place = await self._create_place(guild, parent, ticket, category, author)
         except discord.HTTPException as exc:
@@ -162,6 +170,31 @@ class TicketService:
             except discord.HTTPException as exc:
                 log.info("Could not add a member to ticket %s: HTTP %s", ticket.id, exc.status)
         return thread
+
+    async def _is_abandoned(self, guild: discord.Guild, ticket: Ticket) -> bool:
+        """Whether an open ticket's place is missing. A ticket without a place is only
+        abandoned after the grace period; an uncached place counts as missing only when
+        Discord says it does not exist (archived threads are not cached)."""
+        if ticket.channel_id is None:
+            return as_utc(ticket.opened_at) < self.clock() - ABANDON_GRACE
+        if guild.get_channel_or_thread(ticket.channel_id) is not None:
+            return False
+        try:
+            await guild.fetch_channel(ticket.channel_id)
+        except discord.NotFound:
+            return True
+        except discord.HTTPException as exc:
+            log.info("Could not check ticket %s place: HTTP %s", ticket.id, exc.status)
+        return False
+
+    async def _close_abandoned(self, guild: discord.Guild, ticket: Ticket) -> None:
+        closed_at = self.clock()
+        transcript = self._format(
+            guild, ticket, "automatically", closed_at, ABANDONED_REASON, [], unreadable=True
+        )
+        if await self._close_row(ticket.id, closed_at, None, ABANDONED_REASON, transcript):
+            log.warning("Closed abandoned ticket %s", ticket.id)
+            await self._archive(guild, ticket, "automatically", ABANDONED_REASON, transcript)
 
     # --- claiming ------------------------------------------------------------------------
 
@@ -211,34 +244,28 @@ class TicketService:
         can still be answered in it."""
         ticket = await self.check_close(closer, place.id)
         closed_at = self.clock()
-        transcript = await self._transcript(guild, place, ticket, closer, closed_at, reason)
-        async with self.db() as session, session.begin():
-            result = await session.execute(
-                update(Ticket)
-                .where(Ticket.id == ticket.id, Ticket.closed_at.is_(None))
-                .values(
-                    closed_at=closed_at,
-                    closed_by=closer.id,
-                    close_reason=reason,
-                    transcript=transcript,
-                )
-            )
-        if not result.rowcount:
+        messages, truncated, unreadable = await self._history(place, ticket)
+        transcript = self._format(
+            guild,
+            ticket,
+            person(closer.name, closer.id),
+            closed_at,
+            reason,
+            messages,
+            truncated=truncated,
+            unreadable=unreadable,
+        )
+        if not await self._close_row(ticket.id, closed_at, closer.id, reason, transcript):
             raise UserFacingError("This ticket is already closed.")
-        archived = await self._archive(guild, ticket, closer, reason, transcript)
+        archived = await self._archive(guild, ticket, closer.mention, reason, transcript)
         return ClosedTicket(ticket, archived)
 
-    async def _transcript(
-        self,
-        guild: discord.Guild,
-        place: TicketPlace,
-        ticket: Ticket,
-        closer: discord.Member,
-        closed_at: datetime,
-        reason: str,
-    ) -> str:
+    async def _history(
+        self, place: TicketPlace, ticket: Ticket
+    ) -> tuple[list[TranscriptMessage], bool, bool]:
+        """The oldest messages of ``place``, whether some were left out, and whether the
+        history could not be read at all."""
         limit = self.cfg.transcript_message_limit
-        unreadable = False
         try:
             # One extra message tells whether any were left out.
             messages = [
@@ -248,8 +275,21 @@ class TicketService:
         except discord.HTTPException as exc:
             # Closing must not depend on the history: the place still has to be retired.
             log.warning("Could not read ticket %s history: HTTP %s", ticket.id, exc.status)
-            messages, unreadable = [], True
+            return [], False, True
+        return messages[:limit], len(messages) > limit, False
 
+    def _format(
+        self,
+        guild: discord.Guild,
+        ticket: Ticket,
+        closed_by: str,
+        closed_at: datetime,
+        reason: str,
+        messages: Sequence[TranscriptMessage],
+        *,
+        truncated: bool = False,
+        unreadable: bool = False,
+    ) -> str:
         def name_of(user_id: int | None) -> str:
             member = guild.get_member(user_id) if user_id is not None else None
             return person(member.name if member else None, user_id)
@@ -261,27 +301,24 @@ class TicketService:
             # SQLite returns naive datetimes; they are UTC.
             opened_at=as_utc(ticket.opened_at),
             closed_at=closed_at,
-            closed_by=person(closer.name, closer.id),
+            closed_by=closed_by,
             reason=reason,
             claimed_by=name_of(ticket.claimed_by) if ticket.claimed_by else None,
         )
         return format_transcript(
-            header,
-            messages[:limit],
-            self.bot.config.tz,
-            truncated=len(messages) > limit,
-            unreadable=unreadable,
+            header, messages, self.bot.config.tz, truncated=truncated, unreadable=unreadable
         )
 
     async def _archive(
         self,
         guild: discord.Guild,
         ticket: Ticket,
-        closer: discord.Member,
+        closed_by: str,
         reason: str,
         transcript: str,
     ) -> bool:
-        """Post the transcript to the archive channel. False if that was not possible."""
+        """Post the transcript to the archive channel. False if that was not possible.
+        ``closed_by`` is bot-built text, such as a mention."""
         channel = guild.get_channel(self.cfg.archive_channel or 0)
         if not isinstance(channel, discord.TextChannel) or not channel.permissions_for(
             guild.me
@@ -296,7 +333,7 @@ class TicketService:
                     ticket_title(ticket.id, TicketCategory(ticket.category)),
                     fields=[
                         ("Author", Trusted(f"<@{ticket.author_id}>"), True),
-                        ("Closed by", Trusted(closer.mention), True),
+                        ("Closed by", Trusted(closed_by), True),
                         ("Reason", reason, False),
                     ],
                     colour=Colour.LOG,
@@ -357,6 +394,29 @@ class TicketService:
     async def _delete(self, ticket_id: int) -> None:
         async with self.db() as session, session.begin():
             await session.execute(delete(Ticket).where(Ticket.id == ticket_id))
+
+    async def _close_row(
+        self,
+        ticket_id: int,
+        closed_at: datetime,
+        closed_by: int | None,
+        reason: str,
+        transcript: str,
+    ) -> bool:
+        """Close an open ticket together with its transcript. False if it was closed
+        already."""
+        async with self.db() as session, session.begin():
+            result = await session.execute(
+                update(Ticket)
+                .where(Ticket.id == ticket_id, Ticket.closed_at.is_(None))
+                .values(
+                    closed_at=closed_at,
+                    closed_by=closed_by,
+                    close_reason=reason,
+                    transcript=transcript,
+                )
+            )
+        return bool(result.rowcount)
 
     async def _bind(self, ticket_id: int, channel_id: int) -> None:
         async with self.db() as session, session.begin():

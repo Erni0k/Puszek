@@ -398,6 +398,56 @@ async def test_unconfigured_tickets_are_refused(env) -> None:
         await env.service.ensure_can_open(env.guild, AUTHOR_ID, TicketCategory.QUESTION)
 
 
+# --- abandoned tickets -------------------------------------------------------------------
+
+
+def place_lookup(env, *, cached: bool = False, fetch=None) -> None:
+    """Make the first ticket's place uncached; ``fetch`` is what Discord answers."""
+    env.guild.get_channel_or_thread.return_value = env.thread if cached else None
+    env.guild.fetch_channel = AsyncMock(side_effect=fetch)
+
+
+async def test_ticket_with_deleted_place_is_closed_when_reopening(env) -> None:
+    first = await open_ticket(env)
+    place_lookup(env, fetch=discord.NotFound(MagicMock(status=404), "Unknown Channel"))
+    second = await open_ticket(env)
+
+    old, new = await tickets(env.db)
+    assert (old.id, new.id) == (first.id, second.id)
+    assert old.closed_at is not None and old.closed_by is None
+    assert old.close_reason == "Ticket place missing"
+    assert "Messages: could not be read" in old.transcript
+    assert new.closed_at is None
+    fields = env.archive.send.await_args.kwargs["embed"].fields
+    assert any(f.name == "Closed by" and f.value == "automatically" for f in fields)
+
+
+@pytest.mark.parametrize(
+    "fetch",
+    [None, discord.HTTPException(MagicMock(status=500), "error")],
+    ids=["archived thread", "discord error"],
+)
+async def test_uncached_place_is_not_abandoned_unless_discord_says_so(env, fetch) -> None:
+    await open_ticket(env)
+    place_lookup(env, fetch=fetch)
+    with pytest.raises(UserFacingError, match="already have an open ticket"):
+        await env.service.ensure_can_open(env.guild, AUTHOR_ID, TicketCategory.QUESTION)
+    assert (await tickets(env.db))[0].closed_at is None
+
+
+async def test_ticket_without_place_is_abandoned_after_grace_period(env) -> None:
+    async with env.db() as session, session.begin():
+        session.add(
+            Ticket(guild_id=GUILD_ID, category="question", author_id=AUTHOR_ID, opened_at=NOW)
+        )
+    env.clock.now = NOW + timedelta(minutes=4)
+    with pytest.raises(UserFacingError, match="already have an open ticket"):
+        await open_ticket(env)
+    env.clock.now = NOW + timedelta(minutes=6)
+    await open_ticket(env)
+    assert [t.close_reason for t in await tickets(env.db)] == ["Ticket place missing", None]
+
+
 # --- claim and close ---------------------------------------------------------------------
 
 
