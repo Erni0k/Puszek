@@ -335,10 +335,9 @@ class Tickets(commands.Cog):
         if not self.is_board(member):
             raise UserFacingError("Only the board can claim tickets.")
         ticket = await self.ticket_in(interaction)
-        if not await self.store.claim(ticket.id, member.id):
-            claimer = await self.store.claimer(ticket.id)
-            by = f" by <@{claimer}>" if claimer else ""
-            raise UserFacingError(f"This ticket was already claimed{by}.")
+        holder = await self.store.claim(ticket.id, member.id)
+        if holder is not None:
+            raise UserFacingError(f"This ticket was already claimed by <@{holder}>.")
         await interaction.response.send_message(
             embed=info_embed("Ticket claimed", Trusted(f"{member.mention} takes care of it.")),
             allowed_mentions=NO_MENTIONS,

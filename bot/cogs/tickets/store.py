@@ -68,18 +68,17 @@ class TicketStore:
                 update(Ticket).where(Ticket.id == ticket_id).values(channel_id=channel_id)
             )
 
-    async def claim(self, ticket_id: int, member_id: int) -> bool:
-        """Claim an unclaimed ticket. False if someone claimed it already."""
+    async def claim(self, ticket_id: int, member_id: int) -> int | None:
+        """Claim an unclaimed ticket. Returns ``None`` if this call claimed it, otherwise
+        the member who holds the claim."""
         async with self.sessions() as session, session.begin():
             result = await session.execute(
                 update(Ticket)
                 .where(Ticket.id == ticket_id, Ticket.claimed_by.is_(None))
                 .values(claimed_by=member_id)
             )
-        return bool(result.rowcount)
-
-    async def claimer(self, ticket_id: int) -> int | None:
-        async with self.sessions() as session:
+            if result.rowcount:
+                return None
             return await session.scalar(select(Ticket.claimed_by).where(Ticket.id == ticket_id))
 
     async def close(
