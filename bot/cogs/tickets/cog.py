@@ -371,7 +371,12 @@ class Tickets(commands.Cog):
                 .values(claimed_by=member.id)
             )
         if not result.rowcount:
-            raise UserFacingError(f"This ticket was already claimed by <@{ticket.claimed_by}>.")
+            async with self.bot.db() as session:
+                claimer = await session.scalar(
+                    select(Ticket.claimed_by).where(Ticket.id == ticket.id)
+                )
+            by = f" by <@{claimer}>" if claimer else ""
+            raise UserFacingError(f"This ticket was already claimed{by}.")
         await interaction.response.send_message(
             embed=info_embed("Ticket claimed", Trusted(f"{member.mention} takes care of it.")),
             allowed_mentions=NO_MENTIONS,

@@ -404,6 +404,16 @@ async def test_only_board_can_claim_and_only_once(env) -> None:
     assert (await tickets(env.db))[0].claimed_by == BOARD_ID
 
 
+async def test_claim_race_names_the_actual_claimer(env) -> None:
+    await open_ticket(env)
+    stale = (await tickets(env.db))[0]
+    await env.cog.claim(interaction(env, env.board, env.thread))
+    env.cog.ticket_in = AsyncMock(return_value=stale)
+    other = make_member(env.guild, 21, roles=[BOARD_ROLE])
+    with pytest.raises(UserFacingError, match=f"already claimed by <@{BOARD_ID}>"):
+        await env.cog.claim(interaction(env, other, env.thread))
+
+
 async def test_stranger_cannot_close(env) -> None:
     await open_ticket(env)
     with pytest.raises(UserFacingError, match="author and the board"):
