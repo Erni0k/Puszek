@@ -502,30 +502,31 @@ class Tickets(commands.Cog):
         digest = reporter_hash(salt, guild.id, member.id)
         now = self.clock()
         since = now - timedelta(hours=self.cfg.anonymous_window_hours)
-        # Reports queue on the lock, so answer Discord before waiting on it.
         await interaction.response.defer(ephemeral=True, thinking=True)
+        # The lock keeps two reports of one person from both passing the limit check.
         async with self.report_lock:
-            count = await self.store.count_reports(guild.id, digest, since)
-            if count >= self.cfg.anonymous_limit:
-                raise UserFacingError(
-                    f"You can send at most {self.cfg.anonymous_limit} anonymous reports "
-                    f"per {self.cfg.anonymous_window_hours} h. Please open a ticket instead."
-                )
-            report_id = await self.store.add_report(guild.id, digest, now)
-            try:
-                message = await channel.send(
-                    embed=make_embed(
-                        f"Anonymous report #{report_id}",
-                        content,
-                        colour=Colour.WARNING,
-                        footer="Sent through the ticket panel. The author is not known.",
-                    ),
-                    allowed_mentions=NO_MENTIONS,
-                )
-            except discord.HTTPException:
-                await self.store.delete_report(report_id)
-                raise UserFacingError("The report could not be sent. Please try again.") from None
-            await self.store.set_report_message(report_id, message.id)
+            report_id = await self.store.add_report_within_limit(
+                guild.id, digest, now, since, self.cfg.anonymous_limit
+            )
+        if report_id is None:
+            raise UserFacingError(
+                f"You can send at most {self.cfg.anonymous_limit} anonymous reports "
+                f"per {self.cfg.anonymous_window_hours} h. Please open a ticket instead."
+            )
+        try:
+            message = await channel.send(
+                embed=make_embed(
+                    f"Anonymous report #{report_id}",
+                    content,
+                    colour=Colour.WARNING,
+                    footer="Sent through the ticket panel. The author is not known.",
+                ),
+                allowed_mentions=NO_MENTIONS,
+            )
+        except discord.HTTPException:
+            await self.store.delete_report(report_id)
+            raise UserFacingError("The report could not be sent. Please try again.") from None
+        await self.store.set_report_message(report_id, message.id)
         await interaction.followup.send(
             embed=success_embed("Report sent", "The board got your report without your name."),
             ephemeral=True,

@@ -101,8 +101,12 @@ class TicketStore:
 
     # --- anonymous reports ---------------------------------------------------------------
 
-    async def count_reports(self, guild_id: int, digest: str, since: datetime) -> int:
-        async with self.sessions() as session:
+    async def add_report_within_limit(
+        self, guild_id: int, digest: str, now: datetime, since: datetime, limit: int
+    ) -> int | None:
+        """Record a report unless the reporter already sent ``limit`` reports since
+        ``since``. Returns the new report ID, or ``None`` when over the limit."""
+        async with self.sessions() as session, session.begin():
             count = await session.scalar(
                 select(func.count())
                 .select_from(AnonymousReport)
@@ -112,11 +116,9 @@ class TicketStore:
                     AnonymousReport.created_at >= since,
                 )
             )
-        return count or 0
-
-    async def add_report(self, guild_id: int, digest: str, created_at: datetime) -> int:
-        async with self.sessions() as session, session.begin():
-            row = AnonymousReport(guild_id=guild_id, reporter_hash=digest, created_at=created_at)
+            if (count or 0) >= limit:
+                return None
+            row = AnonymousReport(guild_id=guild_id, reporter_hash=digest, created_at=now)
             session.add(row)
         return row.id
 

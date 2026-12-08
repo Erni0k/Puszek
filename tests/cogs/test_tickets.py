@@ -505,6 +505,14 @@ async def test_anonymous_reports_are_limited_per_person(env) -> None:
     await env.cog.report(interaction(env, env.author), "report")
 
 
+async def test_failed_report_does_not_count_toward_limit(env) -> None:
+    env.reports.send.side_effect = discord.HTTPException(MagicMock(status=500), "error")
+    with pytest.raises(UserFacingError, match="could not be sent"):
+        await env.cog.report(interaction(env, env.author), "report")
+    async with env.db() as session:
+        assert await session.scalar(select(AnonymousReport)) is None
+
+
 async def test_anonymous_reports_need_salt(db) -> None:
     env = build_env(db, salt=None)
     with pytest.raises(UserFacingError, match="not available"):
