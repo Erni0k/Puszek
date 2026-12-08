@@ -26,7 +26,14 @@ from bot.core.cooldowns import CooldownView
 from bot.core.errors import ModuleDisabledError, UserFacingError, handle_interaction_error
 from bot.core.modules import module_of
 from bot.core.permissions import StaffLevel, require_staff
-from bot.utils.embeds import Colour, Trusted, info_embed, make_embed, success_embed
+from bot.utils.embeds import (
+    Colour,
+    Trusted,
+    info_embed,
+    make_embed,
+    success_embed,
+    warning_embed,
+)
 
 if TYPE_CHECKING:
     from bot.cogs.tickets.models import Ticket
@@ -255,7 +262,19 @@ class Tickets(commands.Cog):
             embed=success_embed("Ticket closed", f"Ticket #{closed.ticket.id} was closed.{note}"),
             ephemeral=True,
         )
-        await self.service.retire(place, member, reason)
+        # Retired last: a deleted channel could no longer show the reply above.
+        if not await self.service.retire(place, member, reason):
+            kind, verb = (
+                ("thread", "lock") if isinstance(place, discord.Thread) else ("channel", "delete")
+            )
+            await interaction.followup.send(
+                embed=warning_embed(
+                    f"Ticket {kind} left open",
+                    f"The ticket is closed, but the bot could not {verb} this {kind}. "
+                    f"Please {verb} it by hand.",
+                ),
+                ephemeral=True,
+            )
 
     # --- anonymous reports ---------------------------------------------------------------
 

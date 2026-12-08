@@ -346,10 +346,11 @@ class TicketService:
             return False
         return True
 
-    async def retire(self, place: TicketPlace, closer: discord.Member, reason: str) -> None:
-        """Lock and archive a ticket thread, or delete a ticket channel."""
-        try:
-            if isinstance(place, discord.Thread):
+    async def retire(self, place: TicketPlace, closer: discord.Member, reason: str) -> bool:
+        """Lock and archive a ticket thread, or delete a ticket channel. False if that
+        failed and has to be done by hand."""
+        if isinstance(place, discord.Thread):
+            try:
                 await place.send(
                     embed=info_embed(
                         "Ticket closed",
@@ -358,11 +359,17 @@ class TicketService:
                     ),
                     allowed_mentions=NO_MENTIONS,
                 )
+            except discord.HTTPException as exc:
+                log.info("Could not post closing note in %s: HTTP %s", place.id, exc.status)
+        try:
+            if isinstance(place, discord.Thread):
                 await place.edit(archived=True, locked=True, reason=AUDIT_REASON)
             else:
                 await place.delete(reason=AUDIT_REASON)
         except discord.HTTPException as exc:
-            log.warning("Could not retire ticket channel %s: HTTP %s", place.id, exc.status)
+            log.warning("Could not retire ticket place %s: HTTP %s", place.id, exc.status)
+            return False
+        return True
 
     # --- rows ----------------------------------------------------------------------------
 

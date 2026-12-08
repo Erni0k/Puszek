@@ -562,6 +562,24 @@ async def test_cog_close_replies_before_deleting_the_channel(db) -> None:
     assert order == ["reply", "delete"]
 
 
+async def test_retire_reports_failure(env) -> None:
+    env.thread.send.side_effect = discord.HTTPException(MagicMock(status=403), "no")
+    assert await env.service.retire(env.thread, env.board, "Done") is True
+    env.thread.edit.side_effect = discord.HTTPException(MagicMock(status=403), "no")
+    assert await env.service.retire(env.thread, env.board, "Done") is False
+
+
+async def test_cog_close_warns_when_the_thread_stays_open(env) -> None:
+    await open_ticket(env)
+    env.thread.edit.side_effect = discord.HTTPException(MagicMock(status=403), "no")
+    inter = interaction(env, env.board, env.thread)
+    await env.cog.close(inter, "Done")
+    replies = [call.kwargs["embed"] for call in inter.followup.send.await_args_list]
+    assert replies[0].title == "Ticket closed"
+    assert replies[1].title == "Ticket thread left open"
+    assert "lock it by hand" in replies[1].description
+
+
 async def test_cog_claim_announces_the_claimer(env) -> None:
     await open_ticket(env)
     inter = interaction(env, env.board, env.thread)
