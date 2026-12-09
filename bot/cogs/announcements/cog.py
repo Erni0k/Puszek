@@ -35,7 +35,7 @@ from bot.cogs.announcements.logic import (
     vote_change,
 )
 from bot.cogs.announcements.models import Poll, PollVote, ScheduledAnnouncement
-from bot.core.cooldowns import CooldownView
+from bot.core.cooldowns import CooldownView, ModuleModal
 from bot.core.errors import (
     ModuleDisabledError,
     UserFacingError,
@@ -43,7 +43,6 @@ from bot.core.errors import (
     report_error,
 )
 from bot.core.modlog import LogChannel
-from bot.core.modules import module_of
 from bot.core.permissions import StaffLevel, require_staff, staff_level
 from bot.utils.embeds import Colour, Trusted, info_embed, success_embed
 from bot.utils.time import (
@@ -110,7 +109,7 @@ class Draft:
 # --- announcement UI ---------------------------------------------------------------------
 
 
-class AnnouncementModal(discord.ui.Modal):
+class AnnouncementModal(ModuleModal):
     def __init__(self, cog: Announcements, draft: Draft) -> None:
         super().__init__(title="New announcement", timeout=PREVIEW_TIMEOUT_SECONDS)
         self.cog = cog
@@ -125,10 +124,8 @@ class AnnouncementModal(discord.ui.Modal):
         self.add_item(self.content_input)
 
     async def interaction_check(self, interaction: discord.Interaction[Any]) -> bool:
-        if interaction.guild_id != self.cog.bot.home_guild_id:
+        if not await super().interaction_check(interaction):
             return False
-        if not self.cog.bot.modules.is_enabled_for(self.cog):
-            raise ModuleDisabledError(module_of(self.cog))
         return interaction.user.id == self.draft.author_id
 
     async def on_submit(self, interaction: discord.Interaction[Any]) -> None:
@@ -137,9 +134,6 @@ class AnnouncementModal(discord.ui.Modal):
         if not self.draft.content:
             raise UserFacingError("The announcement cannot be empty.")
         await self.cog.show_preview(interaction, self.draft)
-
-    async def on_error(self, interaction: discord.Interaction[Any], error: Exception) -> None:
-        await handle_interaction_error(interaction, error)
 
 
 class PreviewView(CooldownView):

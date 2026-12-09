@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     # Secret salt for hashing the authors of anonymous ticket reports. Without it
     # anonymous reports are off.
     ticket_hash_salt: SecretStr | None = None
+    # NVD API key for /cve: raises the lookup limit from 5 to 50 requests per 30 s.
+    nvd_api_key: SecretStr | None = None
 
     @field_validator("discord_token")
     @classmethod
@@ -62,10 +64,24 @@ class Settings(BaseSettings):
             raise ValueError("must have at least 32 characters")
         return value
 
+    @field_validator("nvd_api_key")
+    @classmethod
+    def _blank_key_is_none(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None or not value.get_secret_value().strip():
+            return None
+        return value
+
     @field_validator("log_level", mode="before")
     @classmethod
     def _upper_log_level(cls, value: object) -> object:
         return value.upper() if isinstance(value, str) else value
+
+    def secret_values(self) -> list[str]:
+        """Values that must never appear in logs or messages."""
+        optional = (self.ticket_hash_salt, self.nvd_api_key)
+        return [self.discord_token.get_secret_value()] + [
+            secret.get_secret_value() for secret in optional if secret is not None
+        ]
 
 
 class _Strict(BaseModel):
@@ -91,6 +107,10 @@ class ChannelsConfig(_Strict):
     alerts: PositiveInt | None = None
     # Event announcements with the sign-up button (falls back to announcements)
     events: PositiveInt | None = None
+    # Security news from the RSS feeds in feeds.rss
+    news: PositiveInt | None = None
+    # New entries of the CISA Known Exploited Vulnerabilities catalog
+    cve_alerts: PositiveInt | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -151,6 +171,17 @@ class CooldownsConfig(_Strict):
     role_toggle_per_seconds: PositiveInt = 10
 
 
+DEFAULT_ALLOWED_DOMAINS = (
+    "raw.githubusercontent.com",  # automod phishing domain list
+    "www.cisa.gov",  # CISA KEV catalog
+    "services.nvd.nist.gov",  # /cve lookups
+    # Default RSS feeds (FeedsConfig.rss)
+    "sekurak.pl",
+    "feeds.feedburner.com",
+    "cert.pl",
+    "www.bleepingcomputer.com",
+)
+
 _DOMAIN_RE = re.compile(r"^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 
 
@@ -160,9 +191,9 @@ class HttpConfig(_Strict):
     An entry matches that exact host; ``*.example.com`` matches subdomains only.
     """
 
-    # raw.githubusercontent.com serves the automod phishing domain list
-    allowed_domains: list[str] = Field(default_factory=lambda: ["raw.githubusercontent.com"])
-    max_response_bytes: PositiveInt = 2_000_000
+    allowed_domains: list[str] = Field(default_factory=lambda: list(DEFAULT_ALLOWED_DOMAINS))
+    # The CISA KEV catalog alone is about 2 MB
+    max_response_bytes: PositiveInt = 8_000_000
 
     @field_validator("allowed_domains")
     @classmethod
@@ -457,6 +488,126 @@ class TicketsConfig(_Strict):
     transcript_message_limit: int = Field(default=2000, ge=10, le=10_000)
 
 
+def _check_https_url(value: str) -> str:
+    if not re.fullmatch(r"https://[^\s<>()\[\]]+", value):
+        raise ValueError("must be an https:// URL without spaces or brackets")
+    return value
+
+
+class FeedSource(_Strict):
+    """One RSS or Atom feed. Its host must be in ``http.allowed_domains``."""
+
+    name: str = Field(min_length=1, max_length=64)
+    url: str
+
+    @field_validator("url")
+    @classmethod
+    def _valid_url(cls, value: str) -> str:
+        return _check_https_url(value)
+
+
+DEFAULT_KEV_URL = (
+    "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+)
+
+
+def _default_feeds() -> list[FeedSource]:
+    return [
+        FeedSource(name="Sekurak", url="https://sekurak.pl/feed/"),
+        FeedSource(name="Niebezpiecznik", url="https://feeds.feedburner.com/niebezpiecznik/"),
+        FeedSource(name="CERT Polska", url="https://cert.pl/rss.xml"),
+        FeedSource(name="The Hacker News", url="https://feeds.feedburner.com/TheHackersNews"),
+        FeedSource(name="BleepingComputer", url="https://www.bleepingcomputer.com/feed/"),
+    ]
+
+
+class FeedsConfig(_Strict):
+    """Feeds module: RSS news to ``channels.news`` and CISA KEV to ``channels.cve_alerts``."""
+
+    rss: list[FeedSource] = Field(default_factory=_default_feeds, max_length=50)
+    rss_interval_minutes: int = Field(default=30, ge=5, le=1440)
+    # New entries posted per feed and check; the rest wait for the next check
+    max_entries_per_feed: int = Field(default=5, ge=1, le=20)
+    kev_url: str | None = DEFAULT_KEV_URL
+    kev_interval_hours: int = Field(default=6, ge=1, le=168)
+    # New KEV entries posted per check; the rest wait for the next check
+    max_kev_per_check: int = Field(default=10, ge=1, le=50)
+    # /cve answers are cached this long
+    cve_cache_hours: int = Field(default=24, ge=1, le=168)
+    # Keywords one member can subscribe to with /cve-alerts subscribe
+    max_subscriptions_per_user: int = Field(default=10, ge=1, le=50)
+
+    @field_validator("rss")
+    @classmethod
+    def _unique_names(cls, value: list[FeedSource]) -> list[FeedSource]:
+        names = [source.name.casefold() for source in value]
+        if len(names) != len(set(names)):
+            raise ValueError("each feed needs a different name")
+        return value
+
+    @field_validator("kev_url")
+    @classmethod
+    def _valid_kev_url(cls, value: str | None) -> str | None:
+        return None if value is None else _check_https_url(value)
+
+
+class ResourceLink(_Strict):
+    title: str = Field(min_length=1, max_length=100)
+    url: str
+    description: str | None = Field(default=None, max_length=200)
+
+    @field_validator("url")
+    @classmethod
+    def _valid_url(cls, value: str) -> str:
+        return _check_https_url(value)
+
+
+class ResourceCategory(_Strict):
+    name: str = Field(min_length=1, max_length=50)
+    links: list[ResourceLink] = Field(min_length=1, max_length=20)
+
+
+def _default_resources() -> list[ResourceCategory]:
+    return [
+        ResourceCategory(
+            name="Web",
+            links=[
+                ResourceLink(
+                    title="PortSwigger Web Security Academy",
+                    url="https://portswigger.net/web-security",
+                    description="Free web security labs",
+                ),
+                ResourceLink(title="OWASP Top 10", url="https://owasp.org/www-project-top-ten/"),
+            ],
+        ),
+        ResourceCategory(
+            name="CTF",
+            links=[
+                ResourceLink(
+                    title="picoCTF",
+                    url="https://picoctf.org/",
+                    description="Beginner-friendly CTF practice",
+                ),
+                ResourceLink(title="CTFtime", url="https://ctftime.org/"),
+            ],
+        ),
+    ]
+
+
+class KnowledgeConfig(_Strict):
+    """Knowledge module: link lists shown by ``/resources``. Tags live in the database."""
+
+    resources: list[ResourceCategory] = Field(default_factory=_default_resources, max_length=25)
+
+    @field_validator("resources")
+    @classmethod
+    def _unique_names(cls, value: list[ResourceCategory]) -> list[ResourceCategory]:
+        names = [category.name.casefold() for category in value]
+        if len(names) != len(set(names)):
+            raise ValueError("each resource category needs a different name")
+        return value
+
+
 class BotConfig(_Strict):
     """Server layout loaded from ``config.yaml``."""
 
@@ -472,6 +623,8 @@ class BotConfig(_Strict):
     automod: AutomodConfig = Field(default_factory=AutomodConfig)
     antiraid: AntiraidConfig = Field(default_factory=AntiraidConfig)
     tickets: TicketsConfig = Field(default_factory=TicketsConfig)
+    feeds: FeedsConfig = Field(default_factory=FeedsConfig)
+    knowledge: KnowledgeConfig = Field(default_factory=KnowledgeConfig)
     # IANA time zone for dates typed in commands (events, scheduled announcements)
     timezone: str = "Europe/Warsaw"
 

@@ -35,7 +35,7 @@ def main() -> int:
         return 2
 
     token = settings.discord_token.get_secret_value()
-    setup_logging(settings.log_level, secrets=[token])
+    setup_logging(settings.log_level, secrets=settings.secret_values())
 
     try:
         config = load_bot_config(settings.config_path)

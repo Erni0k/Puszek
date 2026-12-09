@@ -79,10 +79,7 @@ class PuszekBot(commands.Bot):
     @property
     def secrets(self) -> list[str]:
         """Values that must never appear in logs or messages."""
-        values = [self.settings.discord_token.get_secret_value()]
-        if self.settings.ticket_hash_salt is not None:
-            values.append(self.settings.ticket_hash_salt.get_secret_value())
-        return values
+        return self.settings.secret_values()
 
     @property
     def home_guild_id(self) -> int:

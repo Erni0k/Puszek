@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Example security news</title>
+    <link>https://news.example.com/</link>
+    <description>Test feed</description>
+    <item>
+      <title>Newest: critical bug in &lt;b&gt;FooServer&lt;/b&gt;</title>
+      <link>https://news.example.com/newest</link>
+      <guid isPermaLink="false">news-1003</guid>
+      <pubDate>Wed, 09 Dec 2026 10:00:00 +0000</pubDate>
+      <description><![CDATA[<p>Patch now &amp; check your logs. @everyone <a href="https://x">more</a></p>]]></description>
+    </item>
+    <item>
+      <title>Middle entry without a GUID</title>
+      <link>https://news.example.com/middle</link>
+      <pubDate>Tue, 08 Dec 2026 10:00:00 +0000</pubDate>
+      <description>Plain description.</description>
+    </item>
+    <item>
+      <title>Entry with neither GUID nor link</title>
+      <description>Cannot be deduplicated, so it is skipped.</description>
+    </item>
+    <item>
+      <title>Oldest entry with a script link</title>
+      <link>javascript:alert(1)</link>
+      <guid isPermaLink="false">news-1001</guid>
+      <pubDate>Mon, 07 Dec 2026 10:00:00 +0000</pubDate>
+    </item>
+  </channel>
+</rss>

@@ -81,6 +81,10 @@ All commands are slash commands and only work on the home server. Levels: **admi
 | `/announcements list`, `/announcements cancel` | admin | announcements |
 | `/poll create`, `/poll close` | moderator | announcements |
 | `/tickets panel post` | admin | tickets |
+| `/cve`, `/cve-alerts subscribe`, `unsubscribe`, `list` | everyone | feeds |
+| `/feeds status` | moderator | feeds |
+| `/tag`, `/tags list`, `/resources` | everyone | knowledge |
+| `/tags add`, `/tags edit`, `/tags delete` | moderator | knowledge |
 
 Each module's section below describes its commands and options.
 
@@ -98,6 +102,7 @@ Two files, both ignored by git:
   | `LOG_LEVEL` | no | `INFO` |
   | `CONFIG_PATH` | no | `config.yaml` |
   | `TICKET_HASH_SALT` | no | empty (anonymous ticket reports off) |
+  | `NVD_API_KEY` | no | empty (`/cve` limited to 5 NVD requests per 30 s) |
 
 - `config.yaml` - channel IDs (including log channels), board and moderator roles,
   thresholds, cooldowns, the time zone and the outgoing HTTP domain allowlist. Copy from
@@ -106,8 +111,10 @@ Two files, both ignored by git:
   thresholds, messages and `onboarding.quarantine_days` can be changed at runtime by
   admins with `/config set`; staff roles, cooldowns and HTTP settings only in this file.
 
-  Outgoing HTTP is limited to `http.allowed_domains`. The default allows only
-  `raw.githubusercontent.com`, used for the automod phishing domain list.
+  Outgoing HTTP is limited to `http.allowed_domains`. The default list has
+  `raw.githubusercontent.com` for the automod phishing domain list, `www.cisa.gov` for
+  the KEV catalog, `services.nvd.nist.gov` for `/cve` and the hosts of the default RSS
+  feeds.
 
 ### Log channels
 
@@ -482,6 +489,88 @@ These are set in `config.yaml` only, not with `/config set`.
 
 Staff levels: members with a `roles.board` role (and the server owner) are **admin**
 (`/config`, `/module`); members with a `roles.moderators` role are **moderator**.
+
+### Feeds
+
+The feeds module posts security news and known exploited vulnerabilities and looks up
+CVEs. It makes every request through the shared HTTP client, so every host must be in
+`http.allowed_domains`.
+
+- **News.** Every `feeds.rss_interval_minutes` (default 30) the bot reads each feed in
+  `feeds.rss` and posts new entries to `channels.news`, oldest first. It posts at most
+  `feeds.max_entries_per_feed` (default 5) per feed and check, and the rest wait for the
+  next check. The bot matches entries by GUID, or by link when there is no GUID, and
+  stores them in the database, so a restart does not repost them. On the first check of a
+  feed the bot only stores the current entries, so adding a feed does not flood the
+  channel.
+- **CISA KEV.** Every `feeds.kev_interval_hours` (default 6) the bot reads the
+  [KEV catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) and posts
+  new entries to `channels.cve_alerts`. It posts at most `feeds.max_kev_per_check`
+  (default 10) per check. On the first check it only stores the catalog.
+- **`/cve <id>`** shows the score, vector, CWE, KEV status and references of a CVE from
+  the [NVD API](https://nvd.nist.gov/developers). The ID must look like `CVE-2021-44228`.
+  The bot caches answers for `feeds.cve_cache_hours` (default 24). The NVD allows 5
+  requests per 30 s without a key, and the bot keeps to that limit for the whole server.
+  `NVD_API_KEY` in `.env` raises the limit to 50. Each member can also look up 3 CVEs per
+  30 s.
+- **`/cve-alerts subscribe <keyword>`** sends a DM when a new KEV entry matches the
+  keyword. The bot matches whole words, ignores case and searches the CVE ID, vendor,
+  product, name and description. It sends the DMs even when `channels.cve_alerts` is not
+  set. Members need DMs from server members turned on. `/cve-alerts unsubscribe` and
+  `/cve-alerts list` manage the keywords, at most `feeds.max_subscriptions_per_user`
+  (default 10) per member.
+- **`/feeds status`** (moderator) shows the channels, the last check of each source and
+  any feed host missing from `http.allowed_domains`.
+
+Set `channels.news` and `channels.cve_alerts` with `/config set`. An empty
+`channels.news` turns news off, and `feeds.kev_url: null` turns KEV off.
+
+#### Adding an RSS feed
+
+1. Add the feed to `feeds.rss` in `config.yaml`. The bot shows the name under each post,
+   so it must be unique. The URL must use HTTPS:
+
+   ```yaml
+   feeds:
+     rss:
+       - name: Zaufana Trzecia Strona
+         url: "https://zaufanatrzeciastrona.pl/feed/"
+   ```
+
+2. Add the feed's host, for example `zaufanatrzeciastrona.pl`, to
+   `http.allowed_domains`. If the feed redirects, add the host it redirects to as well.
+   The HTTP client refuses redirects to plain HTTP, so use the final HTTPS URL.
+3. Restart the bot. `/feeds status` shows the new feed after its first check. That check
+   only stores the current entries, and the bot posts new entries from the next check on.
+
+The bot reads feeds with feedparser, so RSS and Atom both work. It skips feeds larger than
+2 MB.
+
+### Knowledge base
+
+Tags replace Carl-bot tags. `/tag <name>` posts the tag in the channel, and Discord
+suggests names while you type. Tag content never pings anyone. The bot shows user and
+role mentions and `@everyone` as plain text.
+
+- `/tags add <name>` and `/tags edit <name>` (moderator) open a form for the content. A
+  tag holds up to 2000 characters of Discord markdown. Names are lower case and have 1 to
+  32 characters: letters a-z, digits, `-` and `_`.
+- `/tags delete <name>` (moderator) deletes a tag. The bot logs every change with the
+  content to `channels.mod_log`.
+- `/tags list` shows all tag names.
+
+`/resources [category]` shows link lists from `knowledge.resources` in `config.yaml`.
+Without a category it lists the categories. Links must use HTTPS:
+
+```yaml
+knowledge:
+  resources:
+    - name: Web
+      links:
+        - title: "PortSwigger Web Security Academy"
+          url: "https://portswigger.net/web-security"
+          description: "Free web security labs"   # optional
+```
 
 ## Running locally
 
