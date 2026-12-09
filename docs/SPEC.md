@@ -19,6 +19,8 @@ Each module is a separate cog in `bot/cogs/` with its own migration and tests.
 | announcements | `/announce` with a form, ephemeral preview, one optional role ping and scheduling; button polls (optionally anonymous) with results after closing. |
 | tickets | `/tickets panel post` with a button per category (question for the board, violation report, appeal, proposal); tickets in private threads or channels visible only to the author and the board, one open ticket per person and category, Claim and Close (with a reason), `.txt` transcripts in the archive channel and the database; anonymous violation reports with the author stored only as a salted hash for rate limiting. |
 | antiraid | Join spike lockdown, anti-nuke limits on destructive actions, alerts for new bots, webhooks and Administrator grants, daily structure backups with owner-only restore. |
+| feeds | Security news from RSS feeds every 30 minutes, new CISA KEV entries every 6 hours with keyword DMs through `/cve-alerts`, and `/cve` lookups in the NVD with a 24 h cache. |
+| knowledge | Tags shown with `/tag` that never ping, managed by moderators with `/tags`, and `/resources` link lists from the config. Replaces Carl-bot tags. |
 
 ## P1 - required for launch
 
@@ -26,13 +28,6 @@ Each module is a separate cog in `bot/cogs/` with its own migration and tests.
 | --- | --- |
 | onboarding | Welcome message, rules acceptance with a button that grants the member role, a form that assigns roles (field of study, year, experience) and quarantine of new accounts. No email verification. Replaces MEE6 and Carl-bot welcome messages. |
 | roles | Self-role panels with buttons or select menus. Replaces Carl-bot reaction roles. |
-
-## P2
-
-| Module | Description |
-| --- | --- |
-| news | Security news and CVE feeds (RSS) posted to a channel. |
-| knowledge | Knowledge base with tags (`/tag`). |
 
 ## P3
 

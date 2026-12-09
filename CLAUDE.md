@@ -48,7 +48,7 @@ bot/
   db/migrations/    Alembic environment; all revisions in versions/
   utils/            shared helpers (embeds.py: house-style embeds with escaping;
                     secrets.py: secret detection and redaction)
-tests/              pytest; cog tests in tests/cogs/
+tests/              pytest; cog tests in tests/cogs/, saved responses in tests/fixtures/
 docs/SPEC.md        module list and priorities
 ```
 
