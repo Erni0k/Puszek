@@ -112,7 +112,3 @@ class TagStore:
             await session.execute(delete(Tag).where(Tag.id == tag.id))
         (await self.names()).discard(name)
         return content
-
-    async def all(self) -> list[Tag]:
-        async with self._db() as session:
-            return list((await session.scalars(select(Tag).order_by(Tag.name))).all())

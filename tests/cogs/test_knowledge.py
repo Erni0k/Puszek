@@ -134,7 +134,7 @@ async def test_tag_store_lifecycle(db) -> None:
         await store.edit("nmap", "x", MOD_ID, NOW)
 
 
-async def test_names_are_read_from_database_once(db) -> None:
+async def test_names_are_loaded_from_database(db) -> None:
     async with db() as session, session.begin():
         session.add(Tag(name="existing", content="x", created_by=1))
     store = TagStore(db)

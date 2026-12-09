@@ -392,7 +392,10 @@ class Feeds(commands.Cog):
     async def unsubscribe(
         self, interaction: discord.Interaction, keyword: app_commands.Range[str, 1, 50]
     ) -> None:
-        word = " ".join(keyword.split()).casefold()
+        try:
+            word = normalize_keyword(keyword)
+        except ValueError as exc:
+            raise UserFacingError(str(exc)) from None
         if not await self.store.unsubscribe(interaction.user.id, word):
             raise UserFacingError("You are not subscribed to that keyword.")
         text = Trusted(f"Unsubscribed from **{escape_user_text(word)}**.")

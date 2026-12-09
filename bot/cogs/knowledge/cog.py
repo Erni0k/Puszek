@@ -27,8 +27,8 @@ from bot.utils.embeds import (
     bullet_list,
     escape_user_text,
     info_embed,
-    safe,
     success_embed,
+    truncate,
 )
 
 if TYPE_CHECKING:
@@ -140,7 +140,7 @@ class Knowledge(commands.Cog):
     async def list_tags(self, interaction: discord.Interaction) -> None:
         names = sorted(await self.store.names())
         description = (
-            Trusted(safe(", ".join(f"`{n}`" for n in names), 4000))
+            Trusted(truncate(", ".join(f"`{n}`" for n in names), 4000))
             if names
             else "There are no tags yet."
         )
