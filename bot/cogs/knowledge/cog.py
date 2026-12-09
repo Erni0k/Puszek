@@ -18,9 +18,9 @@ from bot.cogs.knowledge.logic import (
     matching_names,
     normalize_tag_name,
 )
-from bot.core.errors import ModuleDisabledError, UserFacingError, handle_interaction_error
+from bot.core.cooldowns import ModuleModal
+from bot.core.errors import UserFacingError
 from bot.core.modlog import LogChannel
-from bot.core.modules import module_of
 from bot.core.permissions import StaffLevel, require_staff, staff_level
 from bot.utils.embeds import (
     Trusted,
@@ -45,14 +45,7 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-def _tag_name(raw: str) -> str:
-    try:
-        return normalize_tag_name(raw)
-    except ValueError as exc:
-        raise UserFacingError(str(exc)) from None
-
-
-class TagModal(discord.ui.Modal):
+class TagModal(ModuleModal):
     """Content of a new or edited tag. Only the staff member who opened it can submit."""
 
     def __init__(self, cog: Knowledge, author_id: int, name: str, current: str | None) -> None:
@@ -73,32 +66,26 @@ class TagModal(discord.ui.Modal):
         self.add_item(self.content)
 
     async def interaction_check(self, interaction: discord.Interaction[Any]) -> bool:
-        bot = self.cog.bot
-        if interaction.guild_id != bot.home_guild_id or interaction.user.id != self.author_id:
+        if (
+            not await super().interaction_check(interaction)
+            or interaction.user.id != self.author_id
+        ):
             return False
-        if not bot.modules.is_enabled_for(self.cog):
-            raise ModuleDisabledError(module_of(self.cog))
         # The staff level may have changed while the modal was open.
         member = interaction.user
         if (
             not isinstance(member, discord.Member)
-            or staff_level(member, bot.config.roles) < StaffLevel.MODERATOR
+            or staff_level(member, self.cog.bot.config.roles) < StaffLevel.MODERATOR
         ):
             raise UserFacingError("You need the moderator staff level to change tags.")
         return True
 
     async def on_submit(self, interaction: discord.Interaction[Any]) -> None:
-        try:
-            content = check_content(self.content.value)
-        except ValueError as exc:
-            raise UserFacingError(str(exc)) from None
+        content = check_content(self.content.value)
         if self.editing:
             await self.cog.edit_tag(interaction, self.name, content)
         else:
             await self.cog.add_tag(interaction, self.name, content)
-
-    async def on_error(self, interaction: discord.Interaction[Any], error: Exception) -> None:
-        await handle_interaction_error(interaction, error)
 
 
 class Knowledge(commands.Cog):
@@ -126,7 +113,7 @@ class Knowledge(commands.Cog):
     async def tag(
         self, interaction: discord.Interaction, name: app_commands.Range[str, 1, 32]
     ) -> None:
-        tag_name = _tag_name(name)
+        tag_name = normalize_tag_name(name)
         content = await self.store.use(tag_name)
         if content is None:
             similar = matching_names(await self.store.names(), tag_name[:3], limit=5)
@@ -154,7 +141,7 @@ class Knowledge(commands.Cog):
     async def add(
         self, interaction: discord.Interaction, name: app_commands.Range[str, 1, 32]
     ) -> None:
-        tag_name = _tag_name(name)
+        tag_name = normalize_tag_name(name)
         if tag_name in await self.store.names():
             raise UserFacingError(f"A tag named `{tag_name}` already exists. Use /tags edit.")
         await interaction.response.send_modal(TagModal(self, interaction.user.id, tag_name, None))
@@ -165,7 +152,7 @@ class Knowledge(commands.Cog):
     async def edit(
         self, interaction: discord.Interaction, name: app_commands.Range[str, 1, 32]
     ) -> None:
-        tag_name = _tag_name(name)
+        tag_name = normalize_tag_name(name)
         tag = await self.store.get(tag_name)
         if tag is None:
             raise UserFacingError(f"There is no tag named `{tag_name}`.")
@@ -179,21 +166,15 @@ class Knowledge(commands.Cog):
     async def delete(
         self, interaction: discord.Interaction, name: app_commands.Range[str, 1, 32]
     ) -> None:
-        tag_name = _tag_name(name)
-        try:
-            content = await self.store.delete(tag_name)
-        except ValueError as exc:
-            raise UserFacingError(str(exc)) from None
+        tag_name = normalize_tag_name(name)
+        content = await self.store.delete(tag_name)
         await interaction.response.send_message(
             embed=success_embed("Tag deleted", Trusted(f"`{tag_name}`")), ephemeral=True
         )
         await self.log_change(interaction.user, "Tag deleted", tag_name, content)
 
     async def add_tag(self, interaction: discord.Interaction[Any], name: str, content: str) -> None:
-        try:
-            await self.store.add(name, content, interaction.user.id)
-        except ValueError as exc:
-            raise UserFacingError(str(exc)) from None
+        await self.store.add(name, content, interaction.user.id)
         await interaction.response.send_message(
             embed=success_embed("Tag created", Trusted(f"Show it with `/tag {name}`.")),
             ephemeral=True,
@@ -203,10 +184,7 @@ class Knowledge(commands.Cog):
     async def edit_tag(
         self, interaction: discord.Interaction[Any], name: str, content: str
     ) -> None:
-        try:
-            await self.store.edit(name, content, interaction.user.id, self.clock())
-        except ValueError as exc:
-            raise UserFacingError(str(exc)) from None
+        await self.store.edit(name, content, interaction.user.id, self.clock())
         await interaction.response.send_message(
             embed=success_embed("Tag updated", Trusted(f"`{name}`")), ephemeral=True
         )

@@ -76,6 +76,13 @@ class Settings(BaseSettings):
     def _upper_log_level(cls, value: object) -> object:
         return value.upper() if isinstance(value, str) else value
 
+    def secret_values(self) -> list[str]:
+        """Values that must never appear in logs or messages."""
+        optional = (self.ticket_hash_salt, self.nvd_api_key)
+        return [self.discord_token.get_secret_value()] + [
+            secret.get_secret_value() for secret in optional if secret is not None
+        ]
+
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)

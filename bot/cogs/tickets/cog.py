@@ -22,9 +22,8 @@ from bot.cogs.tickets.logic import (
 )
 from bot.cogs.tickets.models import AnonymousReport
 from bot.cogs.tickets.service import NO_MENTIONS, Clock, TicketPlace, TicketService
-from bot.core.cooldowns import CooldownView
-from bot.core.errors import ModuleDisabledError, UserFacingError, handle_interaction_error
-from bot.core.modules import module_of
+from bot.core.cooldowns import CooldownView, ModuleModal
+from bot.core.errors import UserFacingError
 from bot.core.permissions import StaffLevel, require_staff
 from bot.utils.embeds import (
     Colour,
@@ -57,7 +56,7 @@ def _context(interaction: discord.Interaction[Any]) -> tuple[discord.Guild, disc
 # --- UI ----------------------------------------------------------------------------------
 
 
-class TicketModal(discord.ui.Modal):
+class TicketModal(ModuleModal):
     """A one-field form. ``submit`` gets the interaction and the entered text."""
 
     def __init__(
@@ -77,21 +76,11 @@ class TicketModal(discord.ui.Modal):
         )
         self.add_item(self.text)
 
-    async def interaction_check(self, interaction: discord.Interaction[Any]) -> bool:
-        if interaction.guild_id != self.cog.bot.home_guild_id:
-            return False
-        if not self.cog.bot.modules.is_enabled_for(self.cog):
-            raise ModuleDisabledError(module_of(self.cog))
-        return True
-
     async def on_submit(self, interaction: discord.Interaction[Any]) -> None:
         text = self.text.value.strip()
         if not text:
             raise UserFacingError("The text cannot be empty.")
         await self.submit(interaction, text)
-
-    async def on_error(self, interaction: discord.Interaction[Any], error: Exception) -> None:
-        await handle_interaction_error(interaction, error)
 
 
 class PanelView(CooldownView):

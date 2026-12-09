@@ -66,8 +66,9 @@ def make_member(member_id: int, roles=()) -> MagicMock:
     return member
 
 
-def interaction(member_id: int = MOD_ID, roles=(MOD_ROLE,)) -> MagicMock:
+def interaction(member_id: int = MOD_ID, roles=(MOD_ROLE,), client=None) -> MagicMock:
     inter = MagicMock(spec=discord.Interaction)
+    inter.client = client
     inter.user = make_member(member_id, roles)
     inter.guild_id = GUILD_ID
     inter.response = MagicMock()
@@ -178,7 +179,7 @@ async def test_add_opens_modal_and_modal_creates_tag(db) -> None:
     assert isinstance(modal, TagModal)
     assert modal.name == "burp"
 
-    submit = interaction()
+    submit = interaction(client=env.bot)
     assert await modal.interaction_check(submit) is True
     modal.content._value = "Burp Suite basics"
     await modal.on_submit(submit)
@@ -197,8 +198,8 @@ async def test_modal_rechecks_staff_level(db) -> None:
     env = build(db)
     modal = TagModal(env.cog, MEMBER_ID, "x", None)
     with pytest.raises(UserFacingError, match="moderator"):
-        await modal.interaction_check(interaction(MEMBER_ID, roles=()))
-    assert await modal.interaction_check(interaction(MOD_ID)) is False
+        await modal.interaction_check(interaction(MEMBER_ID, roles=(), client=env.bot))
+    assert await modal.interaction_check(interaction(MOD_ID, client=env.bot)) is False
 
 
 async def test_edit_prefills_and_updates(db) -> None:

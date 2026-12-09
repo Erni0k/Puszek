@@ -112,3 +112,20 @@ class CooldownView(discord.ui.View):
         self, interaction: discord.Interaction[Any], error: Exception, item: discord.ui.Item[Any]
     ) -> None:
         await handle_interaction_error(interaction, error)
+
+
+class ModuleModal(discord.ui.Modal):
+    """Base modal for every module: home guild and module state checks and the global
+    error handler. Subclasses that override ``interaction_check`` must call ``super()``
+    first."""
+
+    async def interaction_check(self, interaction: discord.Interaction[Any]) -> bool:
+        bot: PuszekBot = interaction.client  # type: ignore[assignment]
+        if interaction.guild_id != bot.home_guild_id:
+            return False
+        if not bot.modules.is_enabled_for(self):
+            raise ModuleDisabledError(module_of(self))
+        return True
+
+    async def on_error(self, interaction: discord.Interaction[Any], error: Exception) -> None:
+        await handle_interaction_error(interaction, error)

@@ -16,6 +16,8 @@ from typing import Any, Protocol
 
 import feedparser
 
+from bot.core.errors import InvalidInputError
+
 # Keys are stored in a String(512) column.
 MAX_KEY_LENGTH = 512
 SUMMARY_LENGTH = 300
@@ -90,12 +92,12 @@ def parse_feed(raw: bytes) -> list[FeedEntry]:
     return entries
 
 
-class _Keyed(Protocol):
+class Keyed(Protocol):
     @property
     def key(self) -> str: ...
 
 
-def select_new[T: _Keyed](items: Iterable[T], seen: set[str], limit: int) -> list[T]:
+def select_new[T: Keyed](items: Iterable[T], seen: set[str], limit: int) -> list[T]:
     """Items whose key is not in ``seen``, oldest first, at most ``limit``.
 
     Feeds and the KEV catalog list the newest entry first, so the order is reversed.
@@ -177,12 +179,12 @@ KEYWORD_MAX = 50
 
 
 def normalize_keyword(raw: str) -> str:
-    """Lower-case keyword with single spaces. Raises :class:`ValueError` if invalid."""
+    """Lower-case keyword with single spaces. Raises :class:`InvalidInputError`."""
     keyword = _SPACE_RE.sub(" ", raw).strip().casefold()
     if not KEYWORD_MIN <= len(keyword) <= KEYWORD_MAX:
-        raise ValueError(f"A keyword needs {KEYWORD_MIN} to {KEYWORD_MAX} characters.")
+        raise InvalidInputError(f"A keyword needs {KEYWORD_MIN} to {KEYWORD_MAX} characters.")
     if not re.search(r"\w", keyword):
-        raise ValueError("A keyword needs at least one letter or digit.")
+        raise InvalidInputError("A keyword needs at least one letter or digit.")
     return keyword
 
 
@@ -212,10 +214,11 @@ def match_subscriptions(
 
 
 def normalize_cve_id(raw: str) -> str:
-    """``CVE-YYYY-NNNN`` (four or more digits) in upper case. Raises :class:`ValueError`."""
+    """``CVE-YYYY-NNNN`` (four or more digits) in upper case. Raises
+    :class:`InvalidInputError`."""
     match = _CVE_RE.fullmatch(raw.strip())
     if not match or not 1999 <= int(match.group(1)) <= 2100:
-        raise ValueError("Use the format CVE-YYYY-NNNN, e.g. CVE-2021-44228.")
+        raise InvalidInputError("Use the format CVE-YYYY-NNNN, e.g. CVE-2021-44228.")
     return f"CVE-{match.group(1)}-{match.group(2)}"
 
 

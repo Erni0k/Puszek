@@ -104,12 +104,15 @@ exposes them.
   gets it as an ephemeral reply. Let unexpected exceptions propagate: the global handler
   replies with a generic message and an error ID, logs the traceback and posts type and
   frames (no message, no arguments, no user data) to `channels.bot_errors`. Do not catch
-  and swallow exceptions just to send your own error text.
+  and swallow exceptions just to send your own error text. Validation helpers and stores
+  raise `InvalidInputError` (a `UserFacingError` that is also a `ValueError`), so
+  commands do not need to re-wrap them.
 - **Cooldowns.** Every slash command already has a global per-user limit
   (`cooldowns.command_*`). Add `@user_cooldown(rate, per)` for expensive commands. Every
   `discord.ui.View` must subclass `CooldownView` (per-user button limit, module state
   check and the global error handler); call `super().interaction_check()` if you
-  override it.
+  override it. Every `discord.ui.Modal` subclasses `ModuleModal` (home guild and module
+  state checks, global error handler) on the same terms.
 - **Module state.** Commands of a disabled module are blocked by the tree. Event
   listeners are not: start each listener with
   `if not self.bot.modules.is_enabled_for(self): return`.

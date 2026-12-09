@@ -6,9 +6,11 @@ import asyncio
 import json
 import logging
 import math
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import aiohttp
@@ -22,6 +24,7 @@ from bot.cogs.feeds.parsing import (
     CveDetails,
     FeedEntry,
     KevEntry,
+    Keyed,
     match_subscriptions,
     normalize_cve_id,
     normalize_keyword,
@@ -159,6 +162,48 @@ class Feeds(commands.Cog):
         except ValueError as exc:
             raise FetchError("invalid KEV catalog") from exc
 
+    # --- checking sources --------------------------------------------------------------
+
+    @asynccontextmanager
+    async def checking(self, source: str) -> AsyncIterator[CheckStatus]:
+        """One check of ``source``, recorded for ``/feeds status``. A :class:`FetchError`
+        ends the check and is recorded on its status instead of raised."""
+        status = CheckStatus(checked_at=self.clock())
+        self.status[source] = status
+        try:
+            yield status
+        except FetchError as exc:
+            status.error = str(exc)
+            log.info("Could not check %s: %s", source, exc)
+
+    async def deliver[E: Keyed](
+        self,
+        source: str,
+        entries: Sequence[E],
+        limit: int,
+        channel: discord.abc.Messageable | None,
+        embed: Callable[[E], discord.Embed],
+    ) -> list[E]:
+        """Post up to ``limit`` entries not seen before to ``channel`` (if set) and remember
+        them. Returns the delivered entries. On the first check of a source its current
+        entries are only remembered, so the channel is not flooded."""
+        now = self.clock()
+        seen = await self.store.seen_keys(source)
+        if seen is None:
+            await self.store.mark_seen(source, (e.key for e in entries), now)
+            return []
+        delivered = []
+        for entry in select_new(entries, seen, limit):
+            if channel is not None:
+                try:
+                    await channel.send(embed=embed(entry), allowed_mentions=NO_MENTIONS)
+                except discord.HTTPException as exc:
+                    log.warning("Could not post an entry of %s: HTTP %s", source, exc.status)
+                    break
+            await self.store.mark_seen(source, [entry.key], now)
+            delivered.append(entry)
+        return delivered
+
     # --- RSS ---------------------------------------------------------------------------
 
     @tasks.loop(minutes=30)
@@ -181,40 +226,20 @@ class Feeds(commands.Cog):
             return 0
         posted = 0
         async with self._rss_lock:
-            for source in self.options.rss:
-                status = CheckStatus(checked_at=self.clock())
-                self.status[rss_source(source.name)] = status
-                try:
-                    entries = await self.fetch_feed(source.url)
-                except FetchError as exc:
-                    status.error = str(exc)
-                    log.info("Could not check feed %s: %s", source.name, exc)
-                    continue
-                status.posted = await self.handle_feed(source.name, entries, channel)
-                posted += status.posted
-        return posted
-
-    async def handle_feed(
-        self, name: str, entries: list[FeedEntry], channel: discord.abc.Messageable
-    ) -> int:
-        """Post the new entries of one feed and remember them. On the first check of a
-        feed its current entries are only remembered, so the channel is not flooded."""
-        source = rss_source(name)
-        now = self.clock()
-        seen = await self.store.seen_keys(source)
-        if seen is None:
-            await self.store.mark_seen(source, (e.key for e in entries), now)
-            return 0
-        posted = 0
-        for entry in select_new(entries, seen, self.options.max_entries_per_feed):
-            try:
-                await channel.send(embed=news_embed(name, entry), allowed_mentions=NO_MENTIONS)
-            except discord.HTTPException as exc:
-                log.warning("Could not post a news entry: HTTP %s", exc.status)
-                break
-            await self.store.mark_seen(source, [entry.key], now)
-            posted += 1
-        await self.store.forget_old(source, (e.key for e in entries), now)
+            for feed in self.options.rss:
+                source = rss_source(feed.name)
+                async with self.checking(source) as status:
+                    entries = await self.fetch_feed(feed.url)
+                    new = await self.deliver(
+                        source,
+                        entries,
+                        self.options.max_entries_per_feed,
+                        channel,
+                        partial(news_embed, feed.name),
+                    )
+                    await self.store.forget_old(source, (e.key for e in entries), self.clock())
+                    status.posted = len(new)
+                    posted += len(new)
         return posted
 
     # --- CISA KEV ----------------------------------------------------------------------
@@ -233,45 +258,24 @@ class Feeds(commands.Cog):
         await self.bot.wait_until_ready()
 
     async def check_kev(self) -> int:
-        """Fetch the KEV catalog, post new entries and DM matching subscribers. Returns
-        the number of new entries handled."""
+        """Fetch the KEV catalog, post new entries to ``channels.cve_alerts`` (if set) and
+        DM matching subscribers. Returns the number of new entries handled."""
         url = self.options.kev_url
         if not url:
             return 0
-        async with self._kev_lock:
-            status = CheckStatus(checked_at=self.clock())
-            self.status[KEV_SOURCE] = status
-            try:
-                entries = await self.fetch_kev(url)
-            except FetchError as exc:
-                status.error = str(exc)
-                log.info("Could not check the KEV catalog: %s", exc)
-                return 0
-            new = await self.handle_kev(entries)
+        new: list[KevEntry] = []
+        async with self._kev_lock, self.checking(KEV_SOURCE) as status:
+            entries = await self.fetch_kev(url)
+            new = await self.deliver(
+                KEV_SOURCE,
+                entries,
+                self.options.max_kev_per_check,
+                self.channel("channels.cve_alerts"),
+                kev_embed,
+            )
             status.posted = len(new)
         await self.notify_subscribers(new)
         return len(new)
-
-    async def handle_kev(self, entries: list[KevEntry]) -> list[KevEntry]:
-        """Post new KEV entries to ``channels.cve_alerts`` (if set) and remember them.
-        On the first check the whole catalog is only remembered."""
-        now = self.clock()
-        seen = await self.store.seen_keys(KEV_SOURCE)
-        if seen is None:
-            await self.store.mark_seen(KEV_SOURCE, (e.key for e in entries), now)
-            return []
-        channel = self.channel("channels.cve_alerts")
-        handled = []
-        for entry in select_new(entries, seen, self.options.max_kev_per_check):
-            if channel is not None:
-                try:
-                    await channel.send(embed=kev_embed(entry), allowed_mentions=NO_MENTIONS)
-                except discord.HTTPException as exc:
-                    log.warning("Could not post a KEV entry: HTTP %s", exc.status)
-                    break
-            await self.store.mark_seen(KEV_SOURCE, [entry.key], now)
-            handled.append(entry)
-        return handled
 
     async def notify_subscribers(self, entries: list[KevEntry]) -> int:
         """DM members whose keywords match ``entries``. Returns the number of DMs sent."""
@@ -301,8 +305,8 @@ class Feeds(commands.Cog):
 
     # --- /cve --------------------------------------------------------------------------
 
-    async def lookup_cve(self, interaction: discord.Interaction[Any], cve_id: str) -> CveDetails:
-        """The CVE from the cache or the NVD. Defers ``interaction`` before a request."""
+    async def lookup_cve(self, cve_id: str) -> CveDetails:
+        """The CVE from the cache or the NVD."""
         max_age = timedelta(hours=self.options.cve_cache_hours)
         cached = await self.store.cached_cve(cve_id, max_age, self.clock())
         if cached is not None:
@@ -312,7 +316,6 @@ class Feeds(commands.Cog):
             raise UserFacingError(
                 f"Too many CVE lookups right now. Try again in {math.ceil(retry_after)} s."
             )
-        await interaction.response.defer(thinking=True)
         headers = {}
         if self.bot.settings.nvd_api_key is not None:
             headers["apiKey"] = self.bot.settings.nvd_api_key.get_secret_value()
@@ -341,16 +344,10 @@ class Feeds(commands.Cog):
     async def cve(
         self, interaction: discord.Interaction, cve_id: app_commands.Range[str, 1, 32]
     ) -> None:
-        try:
-            normalized = normalize_cve_id(cve_id)
-        except ValueError as exc:
-            raise UserFacingError(str(exc)) from None
-        details = await self.lookup_cve(interaction, normalized)
-        embed = cve_embed(details)
-        if interaction.response.is_done():
-            await interaction.followup.send(embed=embed, allowed_mentions=NO_MENTIONS)
-        else:
-            await interaction.response.send_message(embed=embed, allowed_mentions=NO_MENTIONS)
+        normalized = normalize_cve_id(cve_id)
+        await interaction.response.defer(thinking=True)
+        details = await self.lookup_cve(normalized)
+        await interaction.followup.send(embed=cve_embed(details), allowed_mentions=NO_MENTIONS)
 
     # --- /cve-alerts -------------------------------------------------------------------
 
@@ -359,13 +356,10 @@ class Feeds(commands.Cog):
     async def subscribe(
         self, interaction: discord.Interaction, keyword: app_commands.Range[str, 1, 50]
     ) -> None:
-        try:
-            word = normalize_keyword(keyword)
-            added = await self.store.subscribe(
-                interaction.user.id, word, self.options.max_subscriptions_per_user
-            )
-        except ValueError as exc:
-            raise UserFacingError(str(exc)) from None
+        word = normalize_keyword(keyword)
+        added = await self.store.subscribe(
+            interaction.user.id, word, self.options.max_subscriptions_per_user
+        )
         shown = escape_user_text(word)
         text = (
             f"You will get a DM when a new known exploited vulnerability matches **{shown}**. "
@@ -392,10 +386,7 @@ class Feeds(commands.Cog):
     async def unsubscribe(
         self, interaction: discord.Interaction, keyword: app_commands.Range[str, 1, 50]
     ) -> None:
-        try:
-            word = normalize_keyword(keyword)
-        except ValueError as exc:
-            raise UserFacingError(str(exc)) from None
+        word = normalize_keyword(keyword)
         if not await self.store.unsubscribe(interaction.user.id, word):
             raise UserFacingError("You are not subscribed to that keyword.")
         text = Trusted(f"Unsubscribed from **{escape_user_text(word)}**.")

@@ -47,6 +47,16 @@ def test_settings_reject_bad_guild_id(monkeypatch: pytest.MonkeyPatch, guild_id:
         Settings(_env_file=None)
 
 
+def test_secret_values_include_optional_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DISCORD_TOKEN", "test-token")
+    monkeypatch.setenv("GUILD_ID", "1")
+    monkeypatch.setenv("NVD_API_KEY", "  ")
+    assert Settings(_env_file=None).secret_values() == ["test-token"]
+    monkeypatch.setenv("NVD_API_KEY", "nvd-key")
+    monkeypatch.setenv("TICKET_HASH_SALT", "s" * 32)
+    assert Settings(_env_file=None).secret_values() == ["test-token", "s" * 32, "nvd-key"]
+
+
 def test_settings_reject_bad_log_level(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DISCORD_TOKEN", "x")
     monkeypatch.setenv("GUILD_ID", "1")

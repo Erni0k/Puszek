@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from bot.cogs.knowledge.models import Tag
 from bot.config import ResourceCategory
+from bot.core.errors import InvalidInputError
 
 NAME_MAX = 32
 # A Discord message holds 2000 characters.
@@ -20,10 +21,10 @@ _NAME_RE = re.compile(rf"[a-z0-9][a-z0-9_-]{{0,{NAME_MAX - 1}}}")
 
 
 def normalize_tag_name(raw: str) -> str:
-    """Lower-case tag name. Raises :class:`ValueError` with a message for the user."""
+    """Lower-case tag name. Raises :class:`InvalidInputError`."""
     name = raw.strip().lower()
     if not _NAME_RE.fullmatch(name):
-        raise ValueError(
+        raise InvalidInputError(
             f"Tag names have 1 to {NAME_MAX} characters: letters a-z, digits, - and _, "
             "starting with a letter or digit."
         )
@@ -33,9 +34,9 @@ def normalize_tag_name(raw: str) -> str:
 def check_content(raw: str) -> str:
     content = raw.strip()
     if not content:
-        raise ValueError("A tag cannot be empty.")
+        raise InvalidInputError("A tag cannot be empty.")
     if len(content) > CONTENT_MAX:
-        raise ValueError(f"A tag can have at most {CONTENT_MAX} characters.")
+        raise InvalidInputError(f"A tag can have at most {CONTENT_MAX} characters.")
     return content
 
 
@@ -81,21 +82,21 @@ class TagStore:
             return tag.content
 
     async def add(self, name: str, content: str, author_id: int) -> None:
-        """Raises :class:`ValueError` if the name is taken."""
+        """Raises :class:`InvalidInputError` if the name is taken."""
         try:
             async with self._db() as session, session.begin():
                 session.add(Tag(name=name, content=content, created_by=author_id))
         except IntegrityError:
-            raise ValueError(f"A tag named `{name}` already exists.") from None
+            raise InvalidInputError(f"A tag named `{name}` already exists.") from None
         (await self.names()).add(name)
 
     async def edit(self, name: str, content: str, editor_id: int, now: datetime) -> str:
-        """Replace the content. Returns the old content. Raises :class:`ValueError` if
-        there is no such tag."""
+        """Replace the content. Returns the old content. Raises :class:`InvalidInputError`
+        if there is no such tag."""
         async with self._db() as session, session.begin():
             tag = await session.scalar(select(Tag).where(Tag.name == name))
             if tag is None:
-                raise ValueError(f"There is no tag named `{name}`.")
+                raise InvalidInputError(f"There is no tag named `{name}`.")
             old = tag.content
             tag.content = content
             tag.updated_by = editor_id
@@ -103,11 +104,12 @@ class TagStore:
         return old
 
     async def delete(self, name: str) -> str:
-        """Delete the tag. Returns its content. Raises :class:`ValueError` if missing."""
+        """Delete the tag. Returns its content. Raises :class:`InvalidInputError` if
+        missing."""
         async with self._db() as session, session.begin():
             tag = await session.scalar(select(Tag).where(Tag.name == name))
             if tag is None:
-                raise ValueError(f"There is no tag named `{name}`.")
+                raise InvalidInputError(f"There is no tag named `{name}`.")
             content = tag.content
             await session.execute(delete(Tag).where(Tag.id == tag.id))
         (await self.names()).discard(name)

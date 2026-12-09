@@ -31,6 +31,11 @@ class UserFacingError(app_commands.AppCommandError):
     """An expected error whose message is safe to show to the user as is."""
 
 
+class InvalidInputError(UserFacingError, ValueError):
+    """Invalid user input. Also a :class:`ValueError`, so pure helpers can raise it and
+    callers that parse untrusted data can catch it as one."""
+
+
 class ModuleDisabledError(UserFacingError):
     def __init__(self, module: str | None) -> None:
         super().__init__(f"The {module or 'requested'} module is disabled.")

@@ -35,11 +35,7 @@ def main() -> int:
         return 2
 
     token = settings.discord_token.get_secret_value()
-    secrets = [token]
-    for optional in (settings.ticket_hash_salt, settings.nvd_api_key):
-        if optional is not None:
-            secrets.append(optional.get_secret_value())
-    setup_logging(settings.log_level, secrets=secrets)
+    setup_logging(settings.log_level, secrets=settings.secret_values())
 
     try:
         config = load_bot_config(settings.config_path)

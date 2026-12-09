@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from bot.cogs.feeds.models import CveCache, KevSubscription, SeenItem
 from bot.cogs.feeds.parsing import CveDetails
+from bot.core.errors import InvalidInputError
 from bot.utils.time import as_utc
 
 # Seen RSS keys that left the feed are forgotten after this long.
@@ -84,8 +85,8 @@ class FeedStore:
             return [(row.user_id, row.keyword) for row in await session.execute(query)]
 
     async def subscribe(self, user_id: int, keyword: str, limit: int) -> bool:
-        """Add a subscription. ``False`` if it already exists. Raises :class:`ValueError`
-        when the member already has ``limit`` subscriptions."""
+        """Add a subscription. ``False`` if it already exists. Raises
+        :class:`InvalidInputError` when the member already has ``limit`` subscriptions."""
         async with self._db() as session, session.begin():
             count = await session.scalar(
                 select(func.count())
@@ -93,7 +94,7 @@ class FeedStore:
                 .where(KevSubscription.user_id == user_id)
             )
             if (count or 0) >= limit:
-                raise ValueError(f"You can have at most {limit} keywords.")
+                raise InvalidInputError(f"You can have at most {limit} keywords.")
             try:
                 async with session.begin_nested():
                     session.add(KevSubscription(user_id=user_id, keyword=keyword))

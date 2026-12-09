@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import discord
 import pytest
 
-from bot.core.cooldowns import CooldownBucket, CooldownView, user_cooldown
+from bot.core.cooldowns import CooldownBucket, CooldownView, ModuleModal, user_cooldown
 from bot.core.errors import CooldownActiveError, ModuleDisabledError, UserFacingError
 from bot.core.tree import PuszekTree
 
@@ -164,6 +164,15 @@ async def test_view_blocks_disabled_module_and_other_guild(clock) -> None:
         await view.interaction_check(make_interaction(bot))
     other = make_interaction(make_bot(clock), guild_id=7)
     assert await view.interaction_check(other) is False
+
+
+async def test_modal_blocks_disabled_module_and_other_guild(clock) -> None:
+    modal = ModuleModal(title="Test")
+    assert await modal.interaction_check(make_interaction(make_bot(clock))) is True
+    with pytest.raises(ModuleDisabledError):
+        await modal.interaction_check(make_interaction(make_bot(clock, enabled=False)))
+    other = make_interaction(make_bot(clock), guild_id=7)
+    assert await modal.interaction_check(other) is False
 
 
 async def test_view_errors_go_to_handler(clock) -> None:

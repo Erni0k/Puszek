@@ -22,15 +22,9 @@ from bot.cogs.onboarding.logic import (
     survey_changes,
 )
 from bot.cogs.onboarding.models import OnboardingMember
-from bot.core.cooldowns import CooldownView
-from bot.core.errors import (
-    ModuleDisabledError,
-    UserFacingError,
-    handle_interaction_error,
-    report_error,
-)
+from bot.core.cooldowns import CooldownView, ModuleModal
+from bot.core.errors import UserFacingError, report_error
 from bot.core.modlog import LogChannel
-from bot.core.modules import module_of
 from bot.core.permissions import StaffLevel, bot_role_problem, require_staff, reserved_role_ids
 from bot.utils.embeds import Colour, Trusted, make_embed, success_embed
 from bot.utils.time import format_duration
@@ -78,7 +72,7 @@ class RulesView(CooldownView):
         await self.cog.accept(interaction)
 
 
-class SurveyModal(discord.ui.Modal):
+class SurveyModal(ModuleModal):
     """The form shown after accepting the rules: one select menu per question.
 
     Option values are indices into the configured options; the roles behind them are
@@ -109,19 +103,9 @@ class SurveyModal(discord.ui.Modal):
                 )
             )
 
-    async def interaction_check(self, interaction: discord.Interaction[Any]) -> bool:
-        if interaction.guild_id != self.cog.bot.home_guild_id:
-            return False
-        if not self.cog.bot.modules.is_enabled_for(self.cog):
-            raise ModuleDisabledError(module_of(self.cog))
-        return True
-
     async def on_submit(self, interaction: discord.Interaction[Any]) -> None:
         answers = [list(select.values) for select in self.selects]
         await self.cog.apply_survey(interaction, self.questions, answers)
-
-    async def on_error(self, interaction: discord.Interaction[Any], error: Exception) -> None:
-        await handle_interaction_error(interaction, error)
 
 
 class Onboarding(commands.Cog):

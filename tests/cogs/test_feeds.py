@@ -153,10 +153,8 @@ def interaction() -> MagicMock:
     inter = MagicMock(spec=discord.Interaction)
     inter.user = SimpleNamespace(id=10)
     inter.response = MagicMock()
-    deferred = []
-    inter.response.defer = AsyncMock(side_effect=lambda **kw: deferred.append(True))
+    inter.response.defer = AsyncMock()
     inter.response.send_message = AsyncMock()
-    inter.response.is_done.side_effect = lambda: bool(deferred)
     inter.followup = SimpleNamespace(send=AsyncMock())
     return inter
 
@@ -533,7 +531,7 @@ async def test_cve_lookup_is_cached(db) -> None:
     second = interaction()
     await Feeds.cve.callback(env.cog, second, "CVE-2021-44228")
     assert env.bot.web.get.await_count == 1
-    second.response.send_message.assert_awaited_once()
+    assert second.followup.send.await_args.kwargs["embed"].title == "CVE-2021-44228"
 
 
 async def test_cve_cache_expires(db) -> None:
@@ -571,9 +569,9 @@ async def test_nvd_rate_limit_without_key(db) -> None:
     env.bot.web.get.return_value = response(fixture("nvd_empty.json"))
     for number in range(5):
         with pytest.raises(UserFacingError, match="not in the NVD"):
-            await env.cog.lookup_cve(interaction(), f"CVE-2026-{1000 + number}")
+            await env.cog.lookup_cve(f"CVE-2026-{1000 + number}")
     with pytest.raises(UserFacingError, match="Too many CVE lookups"):
-        await env.cog.lookup_cve(interaction(), "CVE-2026-2000")
+        await env.cog.lookup_cve("CVE-2026-2000")
     assert env.bot.web.get.await_count == 5
 
 
@@ -581,7 +579,7 @@ async def test_nvd_api_key_raises_limit_and_is_sent(db) -> None:
     env = build(db, api_key="secret-key")
     assert env.cog.nvd_limit.rate == 50
     env.bot.web.get.return_value = response(fixture("nvd_cve.json"))
-    await env.cog.lookup_cve(interaction(), "CVE-2021-44228")
+    await env.cog.lookup_cve("CVE-2021-44228")
     assert env.bot.web.get.await_args.kwargs["headers"] == {"apiKey": "secret-key"}
 
 
