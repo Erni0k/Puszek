@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Example Atom feed</title>
+  <id>urn:uuid:feed</id>
+  <updated>2026-12-09T12:00:00Z</updated>
+  <entry>
+    <title>Second advisory</title>
+    <link href="https://advisories.example.com/2"/>
+    <id>urn:uuid:advisory-2</id>
+    <updated>2026-12-09T12:00:00Z</updated>
+    <summary>Second summary.</summary>
+  </entry>
+  <entry>
+    <title>First advisory</title>
+    <link href="https://advisories.example.com/1"/>
+    <id>urn:uuid:advisory-1</id>
+    <updated>2026-12-08T12:00:00Z</updated>
+    <summary>First summary.</summary>
+  </entry>
+</feed>

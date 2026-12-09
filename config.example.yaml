@@ -18,6 +18,10 @@ channels:
   alerts: null
   # Event announcements with the sign-up button (falls back to announcements when null)
   events: null
+  # Security news from feeds.rss
+  news: null
+  # New entries of the CISA Known Exploited Vulnerabilities (KEV) catalog
+  cve_alerts: null
 
 roles:
   # Club board: admin level (/config, /module). Only editable here, not with /config.
@@ -207,12 +211,60 @@ tickets:
     Pick a category to open a private ticket that only you and the board can see.
     To report a violation without your name, use **Report anonymously**.
 
+# Feeds module: RSS news to channels.news, CISA KEV to channels.cve_alerts, /cve lookups.
+# Every feed host must also be in http.allowed_domains. See the README to add a feed.
+feeds:
+  rss:
+    - name: Sekurak
+      url: "https://sekurak.pl/feed/"
+    - name: Niebezpiecznik
+      url: "https://feeds.feedburner.com/niebezpiecznik/"
+    - name: CERT Polska
+      url: "https://cert.pl/rss.xml"
+    - name: The Hacker News
+      url: "https://feeds.feedburner.com/TheHackersNews"
+    - name: BleepingComputer
+      url: "https://www.bleepingcomputer.com/feed/"
+  rss_interval_minutes: 30
+  max_entries_per_feed: 5      # per feed and check; the rest wait for the next check
+  kev_url: "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+  kev_interval_hours: 6
+  max_kev_per_check: 10
+  cve_cache_hours: 24          # /cve answers are cached this long
+  max_subscriptions_per_user: 10
+
+# Knowledge module. Tags are managed with /tags; these are the /resources link lists.
+knowledge:
+  resources:
+    - name: Web
+      links:
+        - title: "PortSwigger Web Security Academy"
+          url: "https://portswigger.net/web-security"
+          description: "Free web security labs"
+        - title: "OWASP Top 10"
+          url: "https://owasp.org/www-project-top-ten/"
+    - name: CTF
+      links:
+        - title: "picoCTF"
+          url: "https://picoctf.org/"
+          description: "Beginner-friendly CTF practice"
+        - title: "CTFtime"
+          url: "https://ctftime.org/"
+
 # Time zone for dates typed in /event create and /announce (IANA name)
 timezone: "Europe/Warsaw"
 
 # Outgoing HTTP: HTTPS only, to these hosts only.
 # "example.com" matches that host; "*.example.com" matches its subdomains.
 http:
-  # raw.githubusercontent.com: automod phishing domain list
-  allowed_domains: ["raw.githubusercontent.com"]
-  max_response_bytes: 2000000
+  allowed_domains:
+    - raw.githubusercontent.com    # automod phishing domain list
+    - www.cisa.gov                 # CISA KEV catalog
+    - services.nvd.nist.gov        # /cve lookups
+    # RSS feeds in feeds.rss
+    - sekurak.pl
+    - feeds.feedburner.com
+    - cert.pl
+    - www.bleepingcomputer.com
+  # The CISA KEV catalog alone is about 2 MB
+  max_response_bytes: 8000000

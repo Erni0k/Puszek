@@ -82,6 +82,8 @@ class PuszekBot(commands.Bot):
         values = [self.settings.discord_token.get_secret_value()]
         if self.settings.ticket_hash_salt is not None:
             values.append(self.settings.ticket_hash_salt.get_secret_value())
+        if self.settings.nvd_api_key is not None:
+            values.append(self.settings.nvd_api_key.get_secret_value())
         return values
 
     @property
