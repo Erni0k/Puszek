@@ -111,6 +111,10 @@ class ChannelsConfig(_Strict):
     news: PositiveInt | None = None
     # New entries of the CISA Known Exploited Vulnerabilities catalog
     cve_alerts: PositiveInt | None = None
+    # Suggestions posted with /suggest
+    suggestions: PositiveInt | None = None
+    # Copies of messages that reached starboard.threshold stars
+    starboard: PositiveInt | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -608,6 +612,17 @@ class KnowledgeConfig(_Strict):
         return value
 
 
+class StarboardConfig(_Strict):
+    """Starboard module. The channel is ``channels.starboard``."""
+
+    # Stars from other members needed to reach the starboard (editable with /config)
+    threshold: int = Field(default=3, ge=1, le=100)
+    # The reaction that counts as a star (a Unicode emoji or <:name:id>)
+    emoji: str = Field(default="⭐", min_length=1, max_length=64)
+    # Channel or category IDs whose messages never reach the starboard
+    ignored_channels: list[PositiveInt] = Field(default_factory=list)
+
+
 class BotConfig(_Strict):
     """Server layout loaded from ``config.yaml``."""
 
@@ -625,6 +640,7 @@ class BotConfig(_Strict):
     tickets: TicketsConfig = Field(default_factory=TicketsConfig)
     feeds: FeedsConfig = Field(default_factory=FeedsConfig)
     knowledge: KnowledgeConfig = Field(default_factory=KnowledgeConfig)
+    starboard: StarboardConfig = Field(default_factory=StarboardConfig)
     # IANA time zone for dates typed in commands (events, scheduled announcements)
     timezone: str = "Europe/Warsaw"
 

@@ -29,7 +29,8 @@ def build_intents() -> discord.Intents:
     """Only the intents the bot needs.
 
     Guild messages, webhooks and integrations feed the logging module's events;
-    moderation delivers audit log entries (anti-nuke) and bans.
+    moderation delivers audit log entries (anti-nuke) and bans; reactions feed the
+    starboard.
     """
     intents = discord.Intents.none()
     intents.guilds = True
@@ -39,6 +40,7 @@ def build_intents() -> discord.Intents:
     intents.webhooks = True
     intents.integrations = True
     intents.moderation = True
+    intents.guild_reactions = True
     return intents
 
 

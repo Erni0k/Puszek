@@ -1,0 +1,189 @@
+"""Starboard: messages with at least ``starboard.threshold`` stars are copied to
+``channels.starboard`` and the copy's counter follows the reactions."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import TYPE_CHECKING
+
+import discord
+from discord.ext import commands
+
+from bot.cogs.starboard.logic import (
+    Action,
+    emoji_matches,
+    is_skipped,
+    star_content,
+    star_count,
+    star_embed,
+    starboard_action,
+)
+from bot.cogs.starboard.models import StarboardEntry
+
+if TYPE_CHECKING:
+    from bot.core.bot import PuszekBot
+
+log = logging.getLogger(__name__)
+
+NO_MENTIONS = discord.AllowedMentions.none()
+
+
+class Starboard(commands.Cog):
+    def __init__(self, bot: PuszekBot) -> None:
+        self.bot = bot
+        # Reaction events come in bursts; one at a time keeps a message from being
+        # posted twice.
+        self.lock = asyncio.Lock()
+
+    @property
+    def emoji(self) -> str:
+        return self.bot.config.starboard.emoji
+
+    # --- events --------------------------------------------------------------------------
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent) -> None:
+        if emoji_matches(payload.emoji, self.emoji):
+            await self.handle(payload.guild_id, payload.channel_id, payload.message_id)
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_remove(self, payload: discord.RawReactionActionEvent) -> None:
+        if emoji_matches(payload.emoji, self.emoji):
+            await self.handle(payload.guild_id, payload.channel_id, payload.message_id)
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_clear(self, payload: discord.RawReactionClearEvent) -> None:
+        await self.handle(payload.guild_id, payload.channel_id, payload.message_id)
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_clear_emoji(
+        self, payload: discord.RawReactionClearEmojiEvent
+    ) -> None:
+        if emoji_matches(payload.emoji, self.emoji):
+            await self.handle(payload.guild_id, payload.channel_id, payload.message_id)
+
+    @commands.Cog.listener()
+    async def on_raw_message_delete(self, payload: discord.RawMessageDeleteEvent) -> None:
+        if not self.bot.modules.is_enabled_for(self) or payload.guild_id != self.bot.home_guild_id:
+            return
+        async with self.lock:
+            async with self.bot.db() as session:
+                entry = await session.get(StarboardEntry, payload.message_id)
+            if entry is not None:
+                await self.remove(entry)
+
+    # --- syncing -------------------------------------------------------------------------
+
+    def board_channel(self, guild: discord.Guild) -> discord.TextChannel | None:
+        board_id = self.bot.settings_store.get("channels.starboard")
+        channel = guild.get_channel(board_id) if board_id else None
+        return channel if isinstance(channel, discord.TextChannel) else None
+
+    async def handle(self, guild_id: int | None, channel_id: int, message_id: int) -> None:
+        if not self.bot.modules.is_enabled_for(self) or guild_id != self.bot.home_guild_id:
+            return
+        guild = self.bot.get_guild(guild_id)
+        if guild is None:
+            return
+        board = self.board_channel(guild)
+        channel = guild.get_channel_or_thread(channel_id)
+        if (
+            board is None
+            or not isinstance(channel, discord.TextChannel | discord.Thread)
+            or is_skipped(
+                channel,
+                guild.default_role,
+                board.id,
+                self.bot.config.starboard.ignored_channels,
+            )
+        ):
+            return
+        async with self.lock:
+            try:
+                message = await channel.fetch_message(message_id)
+            except discord.NotFound:
+                return
+            except discord.HTTPException as exc:
+                log.info("Could not fetch starred message %s: HTTP %s", message_id, exc.status)
+                return
+            await self.sync(message, await self.count_stars(message), board)
+
+    async def count_stars(self, message: discord.Message) -> int:
+        reaction = next((r for r in message.reactions if emoji_matches(r.emoji, self.emoji)), None)
+        if reaction is None:
+            return 0
+        reactors = [user.id async for user in reaction.users(limit=None)]
+        return star_count(reactors, message.author.id)
+
+    async def sync(self, message: discord.Message, stars: int, board: discord.TextChannel) -> None:
+        """Post, update or remove the starboard copy of ``message``."""
+        async with self.bot.db() as session:
+            entry = await session.get(StarboardEntry, message.id)
+        threshold = self.bot.settings_store.get("starboard.threshold")
+        action = starboard_action(stars, threshold, posted=entry is not None)
+        content = star_content(self.emoji, stars, message.channel.id)
+        if action is Action.POST:
+            copy = await board.send(
+                content=content, embed=star_embed(message), allowed_mentions=NO_MENTIONS
+            )
+            async with self.bot.db() as session, session.begin():
+                session.add(
+                    StarboardEntry(
+                        message_id=message.id,
+                        guild_id=board.guild.id,
+                        channel_id=message.channel.id,
+                        author_id=message.author.id,
+                        star_channel_id=board.id,
+                        star_message_id=copy.id,
+                        stars=stars,
+                    )
+                )
+        elif action is Action.UPDATE and entry is not None and entry.stars != stars:
+            if not await self.edit_copy(entry, content):
+                # The copy or its channel is gone: forget it, the next star posts it again.
+                await self.forget(entry)
+                return
+            async with self.bot.db() as session, session.begin():
+                stored = await session.get(StarboardEntry, entry.message_id)
+                if stored is not None:
+                    stored.stars = stars
+        elif action is Action.REMOVE and entry is not None:
+            await self.remove(entry)
+
+    def copy_of(self, entry: StarboardEntry) -> discord.PartialMessage | None:
+        channel = self.bot.get_channel(entry.star_channel_id)
+        if not isinstance(channel, discord.TextChannel):
+            return None
+        return channel.get_partial_message(entry.star_message_id)
+
+    async def edit_copy(self, entry: StarboardEntry, content: str) -> bool:
+        """Update the copy's counter. Returns ``False`` if the copy no longer exists."""
+        copy = self.copy_of(entry)
+        if copy is None:
+            return False
+        try:
+            await copy.edit(content=content)
+        except discord.NotFound:
+            return False
+        return True
+
+    async def remove(self, entry: StarboardEntry) -> None:
+        copy = self.copy_of(entry)
+        if copy is not None:
+            try:
+                await copy.delete()
+            except discord.NotFound:
+                pass
+            except discord.HTTPException as exc:
+                log.info("Could not delete starboard copy %s: HTTP %s", copy.id, exc.status)
+        await self.forget(entry)
+
+    async def forget(self, entry: StarboardEntry) -> None:
+        async with self.bot.db() as session, session.begin():
+            stored = await session.get(StarboardEntry, entry.message_id)
+            if stored is not None:
+                await session.delete(stored)
+
+
+__all__ = ["Starboard"]
