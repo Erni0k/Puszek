@@ -12,6 +12,7 @@ from discord.ext import commands
 from sqlalchemy import delete, update
 
 from bot.cogs.starboard.logic import (
+    Source,
     emoji_matches,
     is_skipped,
     star_content,
@@ -89,7 +90,7 @@ class Starboard(commands.Cog):
         channel = guild.get_channel_or_thread(channel_id)
         if (
             board is None
-            or not isinstance(channel, discord.TextChannel | discord.Thread)
+            or not isinstance(channel, Source)
             or is_skipped(
                 channel,
                 guild.default_role,

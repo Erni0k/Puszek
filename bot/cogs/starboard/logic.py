@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Any
 
 import discord
 
@@ -19,33 +18,33 @@ def emoji_matches(emoji: discord.PartialEmoji | discord.Emoji | str, configured:
     return str(emoji) == configured
 
 
-def channel_ids(channel: Any) -> set[int]:
+Source = discord.TextChannel | discord.Thread
+
+
+def channel_ids(channel: Source) -> set[int]:
     """The channel's ID plus its parent channel (threads) and category IDs."""
-    ids = {channel.id}
-    parent = getattr(channel, "parent", None)
-    for source in (channel, parent):
-        for attr in ("parent_id", "category_id"):
-            value = getattr(source, attr, None)
-            if isinstance(value, int):
-                ids.add(value)
+    ids = {channel.id, channel.parent_id} if isinstance(channel, discord.Thread) else {channel.id}
+    if channel.category_id is not None:
+        ids.add(channel.category_id)
     return ids
 
 
-def is_private(channel: Any, everyone: discord.Role) -> bool:
+def is_private(channel: Source, everyone: discord.Role) -> bool:
     """Private threads and channels that ``@everyone`` cannot see. NSFW channels count
     as private too, so their content never lands on the starboard."""
     if isinstance(channel, discord.Thread):
         if channel.type is discord.ChannelType.private_thread:
             return True
-        channel = channel.parent
-        if channel is None:
+        parent = channel.parent
+        if not isinstance(parent, discord.TextChannel):
             return True
-    if getattr(channel, "nsfw", False):
-        return True
-    return not channel.permissions_for(everyone).view_channel
+        channel = parent
+    return channel.nsfw or not channel.permissions_for(everyone).view_channel
 
 
-def is_skipped(channel: Any, everyone: discord.Role, board_id: int, ignored: Iterable[int]) -> bool:
+def is_skipped(
+    channel: Source, everyone: discord.Role, board_id: int, ignored: Iterable[int]
+) -> bool:
     ids = channel_ids(channel)
     return board_id in ids or not ids.isdisjoint(ignored) or is_private(channel, everyone)
 
