@@ -21,8 +21,8 @@ Each module is a separate cog in `bot/cogs/` with its own migration and tests.
 | antiraid | Join spike lockdown, anti-nuke limits on destructive actions, alerts for new bots, webhooks and Administrator grants, daily structure backups with owner-only restore. |
 | feeds | Security news from RSS feeds every 30 minutes, new CISA KEV entries every 6 hours with keyword DMs through `/cve-alerts`, and `/cve` lookups in the NVD with a 24 h cache. |
 | knowledge | Tags shown with `/tag` that never ping, managed by moderators with `/tags`, and `/resources` link lists from the config. Replaces Carl-bot tags. |
-| suggestions | `/suggest` with a form, for/against buttons (one vote per person, changeable), a discussion thread per suggestion, and `/suggestion status` for moderators with a DM to the author. |
-| starboard | Messages with enough star reactions (author's own excluded) copied to the starboard channel with a live counter; private, NSFW and ignored channels are skipped. |
+| suggestions | `/suggest` with a form, For and Against buttons with one changeable vote per person, a discussion thread per suggestion, and `/suggestion status` for moderators with a DM to the author. |
+| starboard | Messages with enough star reactions from people other than the author are copied to the starboard channel, and the bot updates the star count on the copy. Private, NSFW and ignored channels are skipped. |
 
 ## P1 - required for launch
 
