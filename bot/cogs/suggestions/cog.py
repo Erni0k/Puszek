@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import discord
 from discord import app_commands
 from discord.ext import commands
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from bot.cogs.suggestions.logic import (
     COMMENT_MAX,
@@ -204,11 +204,17 @@ class Suggestions(commands.Cog):
                 status_comment=None,
             )
             session.add(row)
-        message = await channel.send(
-            embed=suggestion_embed(row, Tally()),
-            view=build_vote_view(row.id),
-            allowed_mentions=NO_MENTIONS,
-        )
+        try:
+            message = await channel.send(
+                embed=suggestion_embed(row, Tally()),
+                view=build_vote_view(row.id),
+                allowed_mentions=NO_MENTIONS,
+            )
+        except Exception:
+            # Nothing was posted: drop the row so no number points at a missing message.
+            async with self.bot.db() as session, session.begin():
+                await session.execute(delete(Suggestion).where(Suggestion.id == row.id))
+            raise
         thread_id = None
         try:
             thread = await message.create_thread(

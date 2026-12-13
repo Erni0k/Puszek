@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import discord
 import pytest
+from sqlalchemy import func, select
 
 from bot.cogs.suggestions.cog import Suggestions
 from bot.cogs.suggestions.logic import (
@@ -232,3 +233,21 @@ async def test_failed_dm_is_reported(setup) -> None:
     suggestion = await add_suggestion(setup.db)
     setup.author.send.side_effect = discord.Forbidden(MagicMock(status=403), "closed DMs")
     assert await setup.cog.notify_author(suggestion) is False
+
+
+async def test_failed_post_leaves_no_suggestion(setup) -> None:
+    channel = MagicMock(spec=discord.TextChannel)
+    channel.id = CHANNEL_ID
+    channel.permissions_for.return_value = discord.Permissions.all()
+    channel.send = AsyncMock(side_effect=discord.Forbidden(MagicMock(status=403), "denied"))
+    interaction = moderator_interaction()
+    interaction.guild.id = GUILD_ID
+    interaction.user.guild = interaction.guild
+    interaction.guild.get_channel.return_value = channel
+    setup.bot.settings_store = SimpleNamespace(get=lambda key: CHANNEL_ID)
+
+    with pytest.raises(discord.Forbidden):
+        await setup.cog.post_suggestion(interaction, "More CTF nights", None)
+
+    async with setup.db() as session:
+        assert await session.scalar(select(func.count()).select_from(Suggestion)) == 0
