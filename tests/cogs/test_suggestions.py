@@ -117,7 +117,6 @@ def test_vote_change(current, clicked, expected) -> None:
 def test_tally_counts_for_and_against() -> None:
     votes = tally([True, False, True, True])
     assert votes == Tally(up=3, down=1)
-    assert votes.score == 2
     assert tally([]) == Tally()
 
 

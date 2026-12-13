@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import discord
 from discord.ext import commands
+from sqlalchemy import delete, update
 
 from bot.cogs.starboard.logic import (
     Action,
@@ -145,9 +146,11 @@ class Starboard(commands.Cog):
                 await self.forget(entry)
                 return
             async with self.bot.db() as session, session.begin():
-                stored = await session.get(StarboardEntry, entry.message_id)
-                if stored is not None:
-                    stored.stars = stars
+                await session.execute(
+                    update(StarboardEntry)
+                    .where(StarboardEntry.message_id == entry.message_id)
+                    .values(stars=stars)
+                )
         elif action is Action.REMOVE and entry is not None:
             await self.remove(entry)
 
@@ -181,9 +184,9 @@ class Starboard(commands.Cog):
 
     async def forget(self, entry: StarboardEntry) -> None:
         async with self.bot.db() as session, session.begin():
-            stored = await session.get(StarboardEntry, entry.message_id)
-            if stored is not None:
-                await session.delete(stored)
+            await session.execute(
+                delete(StarboardEntry).where(StarboardEntry.message_id == entry.message_id)
+            )
 
 
 __all__ = ["Starboard"]

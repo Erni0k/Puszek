@@ -53,10 +53,6 @@ class Tally:
     up: int = 0
     down: int = 0
 
-    @property
-    def score(self) -> int:
-        return self.up - self.down
-
 
 def vote_change(current: bool | None, upvote: bool) -> bool | None:
     """The member's vote after a click (``True`` = for): clicking the same button again

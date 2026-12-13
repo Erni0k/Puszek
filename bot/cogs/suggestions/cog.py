@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import discord
 from discord import app_commands
 from discord.ext import commands
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from bot.cogs.suggestions.logic import (
     COMMENT_MAX,
@@ -217,10 +217,11 @@ class Suggestions(commands.Cog):
         except discord.HTTPException as exc:
             log.info("Could not create a thread for suggestion %s: HTTP %s", row.id, exc.status)
         async with self.bot.db() as session, session.begin():
-            stored = await session.get(Suggestion, row.id)
-            if stored is not None:
-                stored.message_id = message.id
-                stored.thread_id = thread_id
+            await session.execute(
+                update(Suggestion)
+                .where(Suggestion.id == row.id)
+                .values(message_id=message.id, thread_id=thread_id)
+            )
         await interaction.followup.send(
             embed=success_embed(
                 "Suggestion sent", Trusted(f"Suggestion `#{row.id}`: {message.jump_url}")
