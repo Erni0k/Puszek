@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import enum
 from collections.abc import Iterable
 from typing import Any
 
@@ -11,22 +10,9 @@ import discord
 from bot.utils.embeds import Colour, Trusted, escape_mentions, make_embed
 
 
-class Action(enum.Enum):
-    NONE = "none"
-    POST = "post"
-    UPDATE = "update"
-    REMOVE = "remove"
-
-
 def star_count(reactor_ids: Iterable[int], author_id: int) -> int:
     """Members who starred the message; the author's own star does not count."""
     return len(set(reactor_ids) - {author_id})
-
-
-def starboard_action(stars: int, threshold: int, posted: bool) -> Action:
-    if stars >= threshold:
-        return Action.UPDATE if posted else Action.POST
-    return Action.REMOVE if posted else Action.NONE
 
 
 def emoji_matches(emoji: discord.PartialEmoji | discord.Emoji | str, configured: str) -> bool:

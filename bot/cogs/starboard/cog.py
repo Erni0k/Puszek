@@ -12,13 +12,11 @@ from discord.ext import commands
 from sqlalchemy import delete, update
 
 from bot.cogs.starboard.logic import (
-    Action,
     emoji_matches,
     is_skipped,
     star_content,
     star_count,
     star_embed,
-    starboard_action,
 )
 from bot.cogs.starboard.models import StarboardEntry
 
@@ -121,38 +119,46 @@ class Starboard(commands.Cog):
         """Post, update or remove the starboard copy of ``message``."""
         async with self.bot.db() as session:
             entry = await session.get(StarboardEntry, message.id)
-        threshold = self.bot.settings_store.get("starboard.threshold")
-        action = starboard_action(stars, threshold, posted=entry is not None)
+        reached = stars >= self.bot.settings_store.get("starboard.threshold")
         content = star_content(self.emoji, stars, message.channel.id)
-        if action is Action.POST:
-            copy = await board.send(
-                content=content, embed=star_embed(message), allowed_mentions=NO_MENTIONS
-            )
-            async with self.bot.db() as session, session.begin():
-                session.add(
-                    StarboardEntry(
-                        message_id=message.id,
-                        guild_id=board.guild.id,
-                        channel_id=message.channel.id,
-                        author_id=message.author.id,
-                        star_channel_id=board.id,
-                        star_message_id=copy.id,
-                        stars=stars,
-                    )
-                )
-        elif action is Action.UPDATE and entry is not None and entry.stars != stars:
-            if not await self.edit_copy(entry, content):
-                # The copy or its channel is gone: forget it, the next star posts it again.
-                await self.forget(entry)
-                return
-            async with self.bot.db() as session, session.begin():
-                await session.execute(
-                    update(StarboardEntry)
-                    .where(StarboardEntry.message_id == entry.message_id)
-                    .values(stars=stars)
-                )
-        elif action is Action.REMOVE and entry is not None:
+        if entry is None:
+            if reached:
+                await self.post(message, stars, content, board)
+        elif not reached:
             await self.remove(entry)
+        elif entry.stars != stars:
+            await self.update_count(entry, stars, content)
+
+    async def post(
+        self, message: discord.Message, stars: int, content: str, board: discord.TextChannel
+    ) -> None:
+        copy = await board.send(
+            content=content, embed=star_embed(message), allowed_mentions=NO_MENTIONS
+        )
+        async with self.bot.db() as session, session.begin():
+            session.add(
+                StarboardEntry(
+                    message_id=message.id,
+                    guild_id=board.guild.id,
+                    channel_id=message.channel.id,
+                    author_id=message.author.id,
+                    star_channel_id=board.id,
+                    star_message_id=copy.id,
+                    stars=stars,
+                )
+            )
+
+    async def update_count(self, entry: StarboardEntry, stars: int, content: str) -> None:
+        if not await self.edit_copy(entry, content):
+            # The copy or its channel is gone: forget it, the next star posts it again.
+            await self.forget(entry)
+            return
+        async with self.bot.db() as session, session.begin():
+            await session.execute(
+                update(StarboardEntry)
+                .where(StarboardEntry.message_id == entry.message_id)
+                .values(stars=stars)
+            )
 
     def copy_of(self, entry: StarboardEntry) -> discord.PartialMessage | None:
         channel = self.bot.get_channel(entry.star_channel_id)

@@ -10,11 +10,9 @@ import pytest
 
 from bot.cogs.starboard.cog import Starboard
 from bot.cogs.starboard.logic import (
-    Action,
     emoji_matches,
     is_skipped,
     star_count,
-    starboard_action,
 )
 from bot.cogs.starboard.models import StarboardEntry
 from bot.config import BotConfig
@@ -74,27 +72,6 @@ def test_author_star_does_not_count() -> None:
     assert star_count([1, 2, AUTHOR_ID], AUTHOR_ID) == 2
     assert star_count([AUTHOR_ID], AUTHOR_ID) == 0
     assert star_count([1, 1, 2], AUTHOR_ID) == 2
-
-
-@pytest.mark.parametrize(
-    ("stars", "posted", "expected"),
-    [
-        (2, False, Action.NONE),
-        (3, False, Action.POST),
-        (4, False, Action.POST),
-        (3, True, Action.UPDATE),
-        (5, True, Action.UPDATE),
-        (2, True, Action.REMOVE),
-        (0, True, Action.REMOVE),
-    ],
-)
-def test_threshold(stars, posted, expected) -> None:
-    assert starboard_action(stars, 3, posted) is expected
-
-
-def test_threshold_of_one() -> None:
-    assert starboard_action(1, 1, False) is Action.POST
-    assert starboard_action(0, 1, False) is Action.NONE
 
 
 def test_emoji_matching() -> None:
@@ -224,8 +201,16 @@ async def test_copy_is_removed_below_threshold(setup) -> None:
 
 async def test_threshold_comes_from_runtime_settings(setup) -> None:
     setup.overrides["starboard.threshold"] = 1
+    await sync(setup, [AUTHOR_ID])
+    setup.board.send.assert_not_awaited()
     await sync(setup, [1])
     setup.board.send.assert_awaited_once()
+
+
+async def test_unchanged_count_does_not_edit_the_copy(setup) -> None:
+    await sync(setup, [1, 2, 3])
+    await sync(setup, [3, 2, 1, AUTHOR_ID])
+    setup.copy.edit.assert_not_awaited()
 
 
 async def test_copy_deleted_by_hand_is_forgotten(setup) -> None:
