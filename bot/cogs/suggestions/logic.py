@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 import discord
 
+from bot.cogs.suggestions.models import Suggestion
 from bot.utils.embeds import Colour, make_embed
 
 TITLE_MAX = 100
@@ -78,27 +79,19 @@ def thread_name(suggestion_id: int, title: str) -> str:
     return f"#{suggestion_id} {title}"[:100]
 
 
-def suggestion_embed(
-    suggestion_id: int,
-    title: str,
-    details: str | None,
-    *,
-    author: str,
-    votes: Tally,
-    status: Status = Status.OPEN,
-    comment: str | None = None,
-) -> discord.Embed:
+def suggestion_embed(suggestion: Suggestion, votes: Tally) -> discord.Embed:
+    status = Status(suggestion.status)
     fields: list[tuple[object, object, bool]] = [
         ("For", str(votes.up), True),
         ("Against", str(votes.down), True),
         ("Status", status.label, True),
     ]
-    if comment:
-        fields.append(("Comment from the staff", comment, False))
+    if suggestion.status_comment:
+        fields.append(("Comment from the staff", suggestion.status_comment, False))
     return make_embed(
-        title,
-        details,
+        suggestion.title,
+        suggestion.details,
         colour=_COLOURS[status],
         fields=fields,
-        footer=f"Suggestion #{suggestion_id} by {author}",
+        footer=f"Suggestion #{suggestion.id} by {suggestion.author_name}",
     )

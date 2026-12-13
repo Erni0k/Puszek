@@ -136,15 +136,15 @@ def test_thread_name_fits_discord_limit() -> None:
 
 
 def test_embed_escapes_user_text() -> None:
-    embed = suggestion_embed(
-        1,
-        "**bold** @everyone",
-        "<@123>",
-        author="Ala",
-        votes=Tally(2, 1),
+    suggestion = Suggestion(
+        id=1,
+        title="**bold** @everyone",
+        details="<@123>",
+        author_name="Ala",
         status=Status.REJECTED,
-        comment="Not now",
+        status_comment="Not now",
     )
+    embed = suggestion_embed(suggestion, Tally(2, 1))
     assert "@everyone" not in (embed.title or "")
     assert "<@123>" not in (embed.description or "")
     values = {field.name: field.value for field in embed.fields}

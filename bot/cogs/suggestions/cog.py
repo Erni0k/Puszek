@@ -201,10 +201,11 @@ class Suggestions(commands.Cog):
                 title=title,
                 details=details,
                 status=Status.OPEN,
+                status_comment=None,
             )
             session.add(row)
         message = await channel.send(
-            embed=suggestion_embed(row.id, title, details, author=row.author_name, votes=Tally()),
+            embed=suggestion_embed(row, Tally()),
             view=build_vote_view(row.id),
             allowed_mentions=NO_MENTIONS,
         )
@@ -280,15 +281,7 @@ class Suggestions(commands.Cog):
             return tally(votes)
 
     async def build_embed(self, suggestion: Suggestion) -> discord.Embed:
-        return suggestion_embed(
-            suggestion.id,
-            suggestion.title,
-            suggestion.details,
-            author=suggestion.author_name,
-            votes=await self.count_votes(suggestion.id),
-            status=Status(suggestion.status),
-            comment=suggestion.status_comment,
-        )
+        return suggestion_embed(suggestion, await self.count_votes(suggestion.id))
 
     # --- /suggestion status --------------------------------------------------------------
 
