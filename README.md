@@ -27,6 +27,7 @@ pydantic-settings. Dependencies are managed with [uv](https://docs.astral.sh/uv/
 | `webhooks` | Logging new webhooks |
 | `integrations` | Logging added and removed integrations |
 | `moderation` | Audit log entries (anti-nuke, security alerts) and bans |
+| `guild_reactions` | Star reactions for the starboard |
 
 ### Permissions
 
@@ -38,7 +39,7 @@ are implemented.
 | View Channels, Send Messages, Embed Links, Read Message History | all |
 | Manage Roles | onboarding, role panels (the bot's role must be above the roles it assigns) |
 | Moderate Members, Kick Members, Ban Members | moderation, automod, anti-raid |
-| Manage Messages | moderation (`/purge`), automod, starboard |
+| Manage Messages | moderation (`/purge`), automod |
 | Manage Channels, Manage Roles | moderation (`/slowmode`, `/lock`, `/lockdown`) |
 | Add Reactions, Create Public Threads, Create Private Threads, Send Messages in Threads | moderation (`/lock` and `/lockdown` can only deny permissions the bot has) |
 | View Audit Log | logging, anti-nuke |
@@ -49,7 +50,7 @@ are implemented.
 | Attach Files | tickets (transcripts in `tickets.archive_channel`) |
 | Manage Events | events (creating, starting and ending Discord scheduled events) |
 | Attach Files | logging (bulk deletions as a `.txt` file) |
-| Add Reactions, Use External Emojis | starboard |
+| Create Public Threads, Send Messages in Threads | suggestions (a discussion thread under each suggestion) |
 
 The bot only works on the server set in `GUILD_ID` and leaves any other server it is added
 to. Slash commands are registered only on that server.
@@ -85,6 +86,8 @@ All commands are slash commands and only work on the home server. Levels: **admi
 | `/feeds status` | moderator | feeds |
 | `/tag`, `/tags list`, `/resources` | everyone | knowledge |
 | `/tags add`, `/tags edit`, `/tags delete` | moderator | knowledge |
+| `/suggest` | everyone | suggestions |
+| `/suggestion status` | moderator | suggestions |
 
 Each module's section below describes its commands and options.
 
@@ -108,7 +111,7 @@ Two files, both ignored by git:
   thresholds, cooldowns, the time zone and the outgoing HTTP domain allowlist. Copy from
   [config.example.yaml](config.example.yaml). Unknown keys and invalid IDs are rejected at
   startup. Channels (including `channels.alerts`), the member and newcomer roles,
-  thresholds, messages and `onboarding.quarantine_days` can be changed at runtime by
+  thresholds, messages, `onboarding.quarantine_days` and `starboard.threshold` can be changed at runtime by
   admins with `/config set`; staff roles, cooldowns and HTTP settings only in this file.
 
   Outgoing HTTP is limited to `http.allowed_domains`. The default list has
@@ -571,6 +574,36 @@ knowledge:
           url: "https://portswigger.net/web-security"
           description: "Free web security labs"   # optional
 ```
+
+### Suggestions
+
+Set `channels.suggestions` to turn the module on.
+
+| Command | Level | What it does |
+| --- | --- | --- |
+| `/suggest` | everyone | Opens a form for the suggestion and optional details, then posts it in `channels.suggestions` with **For** and **Against** buttons and opens a discussion thread under it (at most 3 suggestions per person per hour) |
+| `/suggestion status number status [comment]` | moderator | Set the status to approved, rejected or in progress. The status and comment appear on the suggestion and in its thread, the author gets a DM and the change is logged in `channels.mod_log`. |
+
+Each member has one vote. Clicking the other button changes the vote, and clicking the
+same button again removes it. The message shows the number of votes for and against.
+Approved and rejected suggestions take no more votes; in progress keeps voting open.
+
+### Starboard
+
+Set `channels.starboard` to turn the module on. When a message gets
+`starboard.threshold` (default 3) star reactions, the bot copies it to the starboard as
+an embed with the author, the text, the first image and a link to the original. The
+counter above the copy follows the reactions. If the count falls below the threshold or
+someone deletes the original, the bot deletes the copy.
+
+- The author's own star does not count.
+- Messages in private channels (`@everyone` cannot see them), private threads and NSFW
+  channels never reach the starboard. Neither do messages in the starboard itself or in
+  `starboard.ignored_channels`, which takes channel or category IDs. Threads follow
+  their parent channel.
+- `starboard.emoji` sets the reaction that counts as a star (default ⭐). A custom emoji
+  goes in as `<:name:id>`.
+- Admins can change the threshold with `/config set starboard.threshold`.
 
 ## Running locally
 
