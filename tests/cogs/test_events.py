@@ -17,6 +17,7 @@ from bot.cogs.events.logic import (
     Reminder,
     attendance_csv,
     attendance_rows,
+    check_bot_can_create_events,
     csv_safe,
     custom_id,
     due_reminder,
@@ -513,3 +514,9 @@ async def test_export_requires_admin(setup) -> None:
         await check(interaction)
     (create_check,) = Events.create.checks
     assert await create_check(interaction)
+
+
+def test_create_events_permission_is_enough() -> None:
+    check_bot_can_create_events(discord.Permissions(create_events=True))
+    with pytest.raises(UserFacingError, match="Create Events"):
+        check_bot_can_create_events(discord.Permissions(manage_events=True))

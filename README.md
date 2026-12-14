@@ -54,7 +54,7 @@ leaves out permissions only unused modules need; `--native-automod` adds Manage 
 | Manage Threads | tickets (mode `thread`: archiving and locking closed tickets) |
 | Manage Channels, Read Message History | tickets (mode `channel`: creating and deleting ticket channels) |
 | Attach Files | tickets (transcripts in `tickets.archive_channel`) |
-| Create Events, Manage Events | events (creating, starting and ending Discord scheduled events) |
+| Create Events | events (creating, starting, ending and cancelling the bot's own Discord scheduled events) |
 | Attach Files | logging (bulk deletions as a `.txt` file) |
 | Create Public Threads, Send Messages in Threads | suggestions, for the discussion thread under each suggestion |
 | Manage Channels, Manage Roles | `bot.tools.bootstrap` (creating log channels and roles) |

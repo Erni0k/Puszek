@@ -46,8 +46,8 @@ REQUIRED_PERMISSIONS: tuple[PermissionNeed, ...] = (
     PermissionNeed("send_messages_in_threads", ("moderation", "suggestions", "tickets")),
     # Closing a ticket thread archives and locks it.
     PermissionNeed("manage_threads", ("tickets",)),
+    # Enough to start, end and cancel the events the bot created.
     PermissionNeed("create_events", ("events",)),
-    PermissionNeed("manage_events", ("events",)),
     PermissionNeed("manage_guild", (NATIVE_AUTOMOD,)),
 )
 
