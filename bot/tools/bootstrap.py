@@ -168,34 +168,41 @@ async def apply_steps(
     steps: list[Step],
     staff_ids: set[int],
 ) -> list[Step]:
-    """Create what ``steps`` mark as CREATE; returns the steps with the new IDs."""
+    """Create what ``steps`` mark as CREATE; returns the steps with the new IDs.
+
+    Roles come before channels in ``steps``, so new staff roles can already see the log
+    category when it is created.
+    """
+    category = discord.utils.get(
+        (c for c in channels if isinstance(c, discord.CategoryChannel)), name=LOG_CATEGORY
+    )
+    # guild.roles is not updated by create_role without a gateway connection.
+    roles = {role.id: role for role in guild.roles}
     done: list[Step] = []
     for step in steps:
-        if step.kind == "roles" and step.action is Action.CREATE:
-            role = await guild.create_role(
+        if step.action is not Action.CREATE:
+            done.append(step)
+            continue
+        created: discord.Role | discord.TextChannel
+        if step.kind == "roles":
+            created = await guild.create_role(
                 name=step.name, permissions=discord.Permissions.none(), reason=AUDIT_REASON
             )
-            step = replace(step, id=role.id)
-        done.append(step)
-
-    if any(s.kind == "channels" and s.action is Action.CREATE for s in done):
-        category = discord.utils.get(
-            (c for c in channels if isinstance(c, discord.CategoryChannel)), name=LOG_CATEGORY
-        )
-        if category is None:
-            staff_ids = staff_ids | {s.id for s in done if s.key in STAFF_ROLES and s.id}
-            staff = [r for r in guild.roles if r.id in staff_ids]
-            category = await guild.create_category(
-                LOG_CATEGORY,
-                overwrites=log_category_overwrites(guild.default_role, bot_member, staff),
-                reason=AUDIT_REASON,
-            )
-        for index, step in enumerate(done):
-            if step.kind == "channels" and step.action is Action.CREATE:
-                channel = await guild.create_text_channel(
-                    step.name, category=category, reason=AUDIT_REASON
+            roles[created.id] = created
+        else:
+            if category is None:
+                staff = staff_ids | {s.id for s in done if s.key in STAFF_ROLES and s.id}
+                category = await guild.create_category(
+                    LOG_CATEGORY,
+                    overwrites=log_category_overwrites(
+                        guild.default_role, bot_member, [roles[i] for i in staff if i in roles]
+                    ),
+                    reason=AUDIT_REASON,
                 )
-                done[index] = replace(step, id=channel.id)
+            created = await guild.create_text_channel(
+                step.name, category=category, reason=AUDIT_REASON
+            )
+        done.append(replace(step, id=created.id))
     return done
 
 

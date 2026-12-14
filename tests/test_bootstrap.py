@@ -108,3 +108,14 @@ async def test_apply_without_channels_to_create_makes_no_category() -> None:
     steps = [Step("channels", "mod_log", "mod-log", Action.KEEP, 1)]
     await apply_steps(guild, MagicMock(spec=discord.Member), [], steps, staff_ids=set())
     guild.create_category.assert_not_awaited()
+
+
+async def test_new_staff_role_can_see_log_category() -> None:
+    guild = make_guild()  # guild.roles stays stale, as without a gateway connection
+    steps = [
+        Step("roles", "moderators", "Moderators", Action.CREATE),
+        Step("channels", "mod_log", "mod-log", Action.CREATE),
+    ]
+    done = await apply_steps(guild, MagicMock(spec=discord.Member), [], steps, staff_ids=set())
+    overwrites = guild.create_category.await_args.kwargs["overwrites"]
+    assert done[0].id in {target.id for target in overwrites if isinstance(target, MagicMock)}
