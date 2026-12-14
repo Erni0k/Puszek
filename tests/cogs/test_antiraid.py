@@ -61,6 +61,14 @@ def test_join_spike_needs_joins_inside_window() -> None:
     assert detector.record(1, count=1, window=60) == [1]
 
 
+def test_rejoining_account_is_not_a_spike() -> None:
+    detector = JoinSpikeDetector(Clock())
+    for _ in range(50):
+        assert detector.record(1, count=3, window=60) is None
+    assert detector.record(2, count=3, window=60) is None
+    assert detector.record(3, count=3, window=60) == [1, 2, 3]
+
+
 def test_action_limiter() -> None:
     clock = Clock()
     limiter = ActionLimiter(clock)

@@ -26,7 +26,8 @@ RAID_COOLDOWN_SECONDS = 600
 
 class JoinSpikeDetector:
     """Detects ``count`` joins within ``window`` seconds. Fires once per spike and then
-    stays quiet for :data:`RAID_COOLDOWN_SECONDS`."""
+    stays quiet for :data:`RAID_COOLDOWN_SECONDS`. Counts accounts, not joins, so one
+    person leaving and rejoining cannot lock the server down."""
 
     def __init__(self, clock: Clock = time.monotonic) -> None:
         self.clock = clock
@@ -39,12 +40,13 @@ class JoinSpikeDetector:
         self._joins.append((now, member_id))
         while self._joins and now - self._joins[0][0] > window:
             self._joins.popleft()
-        if len(self._joins) < count:
+        joined = list(dict.fromkeys(joined_id for _, joined_id in self._joins))
+        if len(joined) < count:
             return None
         if self._fired_at is not None and now - self._fired_at < RAID_COOLDOWN_SECONDS:
             return None
         self._fired_at = now
-        return [member_id for _, member_id in self._joins]
+        return joined
 
     def reset(self) -> None:
         self._joins.clear()
