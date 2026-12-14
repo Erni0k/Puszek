@@ -22,6 +22,7 @@ from bot.cogs.onboarding.logic import (
     survey_changes,
 )
 from bot.cogs.onboarding.models import OnboardingMember
+from bot.core.clicks import click_transaction
 from bot.core.cooldowns import CooldownView, ModuleModal
 from bot.core.errors import UserFacingError, report_error
 from bot.core.modlog import LogChannel
@@ -33,7 +34,6 @@ from bot.core.permissions import (
     reserved_role_ids,
     staff_role_ids,
 )
-from bot.db.base import click_transaction
 from bot.utils.embeds import Colour, Trusted, make_embed, success_embed
 from bot.utils.time import format_duration
 

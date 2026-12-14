@@ -2,21 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from pathlib import Path
 
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import (
-    AsyncEngine,
-    AsyncSession,
-    async_sessionmaker,
-    create_async_engine,
-)
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
-
-from bot.core.errors import UserFacingError
 
 
 class Base(DeclarativeBase):
@@ -31,20 +21,6 @@ def create_engine(database_url: str) -> AsyncEngine:
     # Without hide_parameters an exception quotes the row it failed on, so message text and
     # names would end up in the process log.
     return create_async_engine(url, hide_parameters=True)
-
-
-@asynccontextmanager
-async def click_transaction(db: async_sessionmaker) -> AsyncIterator[AsyncSession]:
-    """A transaction for a button click that adds one row per user.
-
-    Two clicks at the same time can both find no row and both insert one. The unique
-    constraint stops the second, which gets a normal answer instead of an error report.
-    """
-    try:
-        async with db() as session, session.begin():
-            yield session
-    except IntegrityError:
-        raise UserFacingError("You clicked twice at once. Please try again.") from None
 
 
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker:

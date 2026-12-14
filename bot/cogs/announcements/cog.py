@@ -37,6 +37,7 @@ from bot.cogs.announcements.logic import (
     vote_change,
 )
 from bot.cogs.announcements.models import Poll, PollVote, ScheduledAnnouncement
+from bot.core.clicks import click_transaction
 from bot.core.cooldowns import CooldownView, ModuleModal
 from bot.core.errors import (
     ModuleDisabledError,
@@ -46,7 +47,6 @@ from bot.core.errors import (
 )
 from bot.core.modlog import LogChannel
 from bot.core.permissions import StaffLevel, require_staff, staff_level
-from bot.db.base import click_transaction
 from bot.utils.coalesce import Coalescer
 from bot.utils.embeds import Colour, Trusted, escape_user_text, info_embed, success_embed
 from bot.utils.time import (

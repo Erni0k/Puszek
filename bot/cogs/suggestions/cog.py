@@ -29,11 +29,11 @@ from bot.cogs.suggestions.logic import (
     vote_custom_id,
 )
 from bot.cogs.suggestions.models import Suggestion, SuggestionVote
+from bot.core.clicks import click_transaction
 from bot.core.cooldowns import CooldownView, ModuleModal, user_cooldown
 from bot.core.errors import ModuleDisabledError, UserFacingError, handle_interaction_error
 from bot.core.modlog import LogChannel
 from bot.core.permissions import StaffLevel, require_staff
-from bot.db.base import click_transaction
 from bot.utils.embeds import Trusted, info_embed, success_embed
 
 if TYPE_CHECKING:

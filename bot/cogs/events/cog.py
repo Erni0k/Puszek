@@ -38,9 +38,9 @@ from bot.cogs.events.logic import (
 )
 from bot.cogs.events.models import ClubEvent, EventAttendance, EventSignup, EventStatus
 from bot.cogs.events.views import CHECKIN, SIGNUP, EventButton, build_event_view
+from bot.core.clicks import click_transaction
 from bot.core.errors import UserFacingError, report_error
 from bot.core.permissions import StaffLevel, require_staff
-from bot.db.base import click_transaction
 from bot.utils.coalesce import Coalescer
 from bot.utils.embeds import Trusted, info_embed, success_embed
 from bot.utils.time import DateTimeError, as_utc, discord_timestamp, parse_local_datetime

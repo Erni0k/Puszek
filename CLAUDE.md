@@ -37,6 +37,7 @@ bot/
   core/permissions.py  staff levels, require_staff, can_act_on
   core/required_permissions.py  Discord permissions the bot is invited with, per module
   core/cooldowns.py per-user rate limits, CooldownView base class
+  core/clicks.py    database transaction for buttons that add one row per user
   core/errors.py    error types and the global error handler
   core/modlog.py    ModLog: posting to log channels
   core/http.py      shared HTTPS client with domain allowlist
@@ -146,7 +147,7 @@ exposes them.
 - **Database.** Use `async with self.bot.db() as session:` with ORM queries. Core tables
   (`core_settings`, `core_module_state`) belong to the core; do not write to them
   directly, use `settings_store` and `modules`. A button that adds one row per user uses
-  `click_transaction(self.bot.db)` from `bot.db.base`, which answers double clicks.
+  `click_transaction(self.bot.db)` from `bot.core.clicks`, which answers double clicks.
 
 ## Security notes
 
