@@ -69,6 +69,15 @@ def summarize(result: ActionResult, done: str) -> str:
     return "\n".join(lines)
 
 
+def protected_channel_ids(bot: PuszekBot) -> set[int]:
+    """Channels that hold the audit trail. /purge refuses them, so staff cannot use the bot
+    to delete the record of what they did."""
+    settings, tickets = bot.settings_store, bot.config.tickets
+    ids = {settings.get(f"channels.{kind.value}") for kind in LogChannel}
+    ids |= {settings.get("channels.alerts"), tickets.archive_channel, tickets.reports_channel}
+    return {int(i) for i in ids if i is not None}
+
+
 def lock_summary(result: LockResult) -> str:
     text = f"Locked {len(result.changed)} channel(s)."
     if result.failed:
@@ -409,6 +418,9 @@ class Moderation(commands.Cog):
         channel = interaction.channel
         if not isinstance(channel, discord.TextChannel | discord.VoiceChannel | discord.Thread):
             raise UserFacingError("Messages cannot be purged in this channel.")
+        parent_id = channel.parent_id if isinstance(channel, discord.Thread) else None
+        if {channel.id, parent_id} & protected_channel_ids(self.bot):
+            raise UserFacingError("Messages in log channels cannot be purged.")
         flt = PurgeFilter(
             user_id=user.id if user else None, bots=bots, links=links, attachments=attachments
         )

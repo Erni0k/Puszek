@@ -894,6 +894,28 @@ def test_purge_filter() -> None:
     assert combined.describe() == "author <@1>, links"
 
 
+@pytest.mark.parametrize(
+    ("channel_id", "parent_id", "allowed"),
+    [(800, None, False), (801, None, False), (802, 800, False), (802, 1, True), (802, None, True)],
+)
+async def test_purge_keeps_the_audit_trail(bot, guild, mod, channel_id, parent_id, allowed) -> None:
+    bot.settings_store = SimpleNamespace(get={"channels.mod_log": 800}.get)
+    bot.config = BotConfig.model_validate({"tickets": {"archive_channel": 801}})
+    cog = Moderation(bot)
+    channel = MagicMock(spec=discord.TextChannel if parent_id is None else discord.Thread)
+    channel.id, channel.parent_id = channel_id, parent_id
+    channel.purge = AsyncMock(return_value=[])
+    interaction = MagicMock(guild=guild, user=mod, channel=channel)
+    interaction.response.defer = interaction.followup.send = AsyncMock()
+    if allowed:
+        await cog.purge.callback(cog, interaction, 10)
+        channel.purge.assert_awaited_once()
+    else:
+        with pytest.raises(UserFacingError, match="log channels"):
+            await cog.purge.callback(cog, interaction, 10)
+        channel.purge.assert_not_awaited()
+
+
 # --- service access ----------------------------------------------------------------------
 
 
