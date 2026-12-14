@@ -226,6 +226,14 @@ class Antiraid(commands.Cog):
         if entry.action in DESTRUCTIVE_ACTIONS and actor_id is not None:
             await self.track_destructive(guild, actor_id, DESTRUCTIVE_ACTIONS[entry.action])
 
+    @commands.Cog.listener()
+    async def on_staff_destructive_action(
+        self, guild: discord.Guild, actor: discord.Member, label: str
+    ) -> None:
+        """Kicks and bans staff run through the bot, dispatched by the moderation service."""
+        if self.active(guild):
+            await self.track_destructive(guild, actor.id, label)
+
     async def track_destructive(self, guild: discord.Guild, actor_id: int, label: str) -> None:
         if is_trusted(
             actor_id,

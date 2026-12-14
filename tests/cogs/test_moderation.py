@@ -91,6 +91,7 @@ def bot(db) -> SimpleNamespace:
         config=config,
         home_guild_id=GUILD_ID,
         modlog=SimpleNamespace(send=AsyncMock()),
+        dispatch=MagicMock(),
         settings_store=SimpleNamespace(get=lambda key: None),
         modules=SimpleNamespace(is_enabled_for=lambda obj: True),
     )
@@ -458,6 +459,32 @@ async def test_fifth_warning_kicks(service, guild, mod, target) -> None:
         "kick",
     ]
     target.kick.assert_awaited_once()
+
+
+async def test_destructive_actions_are_reported_with_the_real_actor(
+    service, bot, guild, mod, target
+) -> None:
+    await service.note(guild, mod, target, "x")
+    await service.timeout(guild, mod, target, timedelta(hours=1), "x")
+    bot.dispatch.assert_not_called()
+    await service.kick(guild, mod, target, "x")
+    await service.ban(guild, mod, target, "x")
+    await service.softban(guild, mod, target, "x")
+    assert [c.args[0] for c in bot.dispatch.call_args_list] == ["staff_destructive_action"] * 3
+    assert all(c.args[2] is mod for c in bot.dispatch.call_args_list)
+
+    bot.dispatch.reset_mock()
+    await service.kick(guild, guild.me, target, "automod")  # the bot on its own
+    bot.dispatch.assert_not_called()
+
+
+async def test_warn_escalation_counts_against_the_moderator(
+    service, bot, guild, mod, target
+) -> None:
+    for _ in range(5):
+        await service.warn(guild, mod, target, "x")  # the fifth warning kicks
+    bot.dispatch.assert_called_once()
+    assert bot.dispatch.call_args.args[2] is mod
 
 
 async def test_old_warnings_do_not_count(service, guild, mod, target, clock) -> None:

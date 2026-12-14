@@ -426,6 +426,16 @@ async def test_anti_nuke_strips_roles_over_limit(setup) -> None:
     assert "1 roles could not be removed" in str(embed.fields[2].value)
 
 
+async def test_anti_nuke_counts_actions_run_through_the_bot(setup) -> None:
+    member = SimpleNamespace(id=7, bot=False, roles=[FakeRole(2, 1)], remove_roles=AsyncMock())
+    guild = guild_stub(get_member={7: member}.get)
+    for _ in range(2):
+        await setup.cog.on_staff_destructive_action(guild, member, "banned")  # type: ignore[arg-type]
+    member.remove_roles.assert_not_awaited()
+    await setup.cog.on_staff_destructive_action(guild, member, "banned")  # type: ignore[arg-type]
+    member.remove_roles.assert_awaited_once()
+
+
 async def test_anti_nuke_ignores_trusted(setup) -> None:
     guild = guild_stub(get_member=lambda _i: None, get_role=lambda _i: None)
     for actor in (OWNER_ID, BOT_ID, 55):

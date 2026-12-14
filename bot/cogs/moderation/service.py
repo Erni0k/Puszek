@@ -83,6 +83,13 @@ DM_VERBS = {
     Action.BAN: "banned",
 }
 
+# Actions reported to the anti-nuke limiter when a staff member runs them through the bot.
+DESTRUCTIVE_ACTIONS = {
+    Action.KICK: "member kicked with the bot",
+    Action.SOFTBAN: "member softbanned with the bot",
+    Action.BAN: "member banned with the bot",
+}
+
 # Permissions denied to locked roles by /lock and /lockdown.
 LOCK_PERMISSIONS = (
     "send_messages",
@@ -426,8 +433,17 @@ class ModerationService:
                 raise
         if dm_sent is not None:
             await self._set_dm_sent(case, dm_sent)
+        self._report_destructive(guild, actor, action)
         await self.log_case(case, target)
         return ActionResult(case=case, dm_sent=dm_sent)
+
+    def _report_destructive(
+        self, guild: discord.Guild, actor: discord.Member, action: Action
+    ) -> None:
+        """Tell antiraid who is behind a kick or ban. In the audit log the bot is the actor,
+        and the bot is trusted, so staff could otherwise empty the server through it."""
+        if action in DESTRUCTIVE_ACTIONS and actor.id != guild.me.id:
+            self.bot.dispatch("staff_destructive_action", guild, actor, DESTRUCTIVE_ACTIONS[action])
 
     async def warn(
         self, guild: discord.Guild, actor: discord.Member, target: discord.Member, reason: str
@@ -437,6 +453,8 @@ class ModerationService:
         result.escalation, result.escalation_error = await self._escalate(
             guild, target, result.case
         )
+        if result.escalation is not None:
+            self._report_destructive(guild, actor, Action(result.escalation.case.action))
         return result
 
     async def _escalate(
