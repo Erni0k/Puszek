@@ -24,7 +24,7 @@ Each module is a separate cog in `bot/cogs/` with its own migration and tests.
 | suggestions | `/suggest` with a form, For and Against buttons with one changeable vote per person, a discussion thread per suggestion, and `/suggestion status` for moderators with a DM to the author. |
 | starboard | Messages with enough star reactions from people other than the author are copied to the starboard channel, and the bot updates the star count on the copy. Private, NSFW and ignored channels are skipped. |
 
-## P1 - required for launch
+## P1, required for launch
 
 | Module | Description |
 | --- | --- |

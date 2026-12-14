@@ -26,4 +26,4 @@ Out of scope: Discord itself, third-party services, and social engineering of cl
 ## If a token leaks
 
 If the bot token is exposed, reset it immediately in the Discord Developer Portal
-(Bot -> Reset Token), update `.env`, and restart the bot.
+(Bot, Reset Token), update `.env`, and restart the bot.

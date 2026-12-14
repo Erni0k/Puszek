@@ -103,15 +103,15 @@ welcome messages, two punishments or two deleted-message entries.
 
 When every checklist is done and a week has passed without going back:
 
-1. Kick MEE6 and Carl-bot (*Server Settings -> Integrations*, or right click on the bot
-   -> *Kick*). Their slash commands disappear with them.
+1. Kick MEE6 and Carl-bot (*Server Settings, Integrations*, or right click on the bot
+   and choose *Kick*). Their slash commands disappear with them.
 2. Delete their managed roles if Discord left them, and channel permission overwrites that
    name them.
 3. Delete leftovers: Carl-bot reaction role messages, the old mute role (after removing
    its channel overwrites), log channels nobody reads any more.
 4. In the MEE6 and Carl-bot dashboards, remove the server or ask for its data to be
    deleted, if the dashboard offers it.
-5. Check *Server Settings -> Integrations* and the audit log for webhooks or apps the old
+5. Check *Server Settings, Integrations* and the audit log for webhooks or apps the old
    bots left behind.
 
 ## Checklists
@@ -162,7 +162,7 @@ test. The README describes every option.
 
 | | |
 | --- | --- |
-| Puszek | `automod` module: spam, duplicates, emoji, caps, phishing, invites, compromised accounts, attachments, secrets. Banned words go into Discord AutoMod through `automod.native` (needs `--native-automod` in the invite) or are set up by hand in *Server Settings -> AutoMod*. `antiraid` for join spikes and anti-nuke. |
+| Puszek | `automod` module: spam, duplicates, emoji, caps, phishing, invites, compromised accounts, attachments, secrets. Banned words go into Discord AutoMod through `automod.native` (needs `--native-automod` in the invite) or are set up by hand in *Server Settings, AutoMod*. `antiraid` for join spikes and anti-nuke. |
 | Turn off | MEE6 *Moderator* auto-moderation; Carl-bot *Automod*. Keep Discord AutoMod rules: Puszek leaves rules it did not make alone. |
 | Test | With a non-staff account: spam a few messages, post an invite to another server, a phishing test domain from `automod.blocked_domains`, a `.exe` file and a fake token. Each is deleted once, with one entry in `mod_log`. |
 
@@ -214,21 +214,21 @@ What it needs:
 
 What to do:
 
-1. *Server Settings -> Roles -> Statbot*: remove everything except **View Channels**,
+1. *Server Settings, Roles, Statbot*: remove everything except **View Channels**,
    **Read Message History**, **Send Messages**, **Embed Links** and **Use Application
    Commands**. In particular remove **Administrator**, **Manage Server**, **Manage
    Roles**, **Manage Channels**, **Manage Webhooks**, **Mention @everyone** and every
    moderation permission. If its invite asked for Administrator, this role edit fixes it;
    re-inviting is not needed.
 2. If you use stat counter channels, give Statbot **Manage Channels** only on those
-   channels (channel settings -> *Permissions* -> add Statbot), not on the role.
+   channels (channel settings, *Permissions*, add Statbot), not on the role.
 3. Hide channels whose activity should not be counted, or whose content it should not
    see: board, staff, log and ticket channels. Add Statbot to the channel or category
    permissions with **View Channel: denied**. Puszek's `puszek-logs` category and private
    ticket threads are already hidden from it, because Statbot's role is not allowed in
    them.
 4. Keep Statbot's role below Puszek and the staff roles, so it can never manage them.
-5. In *Server Settings -> Integrations -> Statbot*, limit who can use its commands if they
+5. In *Server Settings, Integrations, Statbot*, limit who can use its commands if they
    should be staff-only.
 6. In the Statbot dashboard, only board members should have access.
 
@@ -255,7 +255,7 @@ For every reaction role message (Carl-bot dashboard, section *Reaction Roles*), 
 Puszek refuses some roles that Carl-bot may have allowed:
 
 - roles at or above the bot's highest role: move Puszek's role above them in
-  *Server Settings -> Roles*;
+  *Server Settings, Roles*;
 - roles with Administrator, Manage Server, Manage Roles, Manage Channels, Ban Members,
   Kick Members, Manage Webhooks or other elevated permissions: such a role should never be
   self-assignable, so remove the permission or keep the role off the panel;
@@ -268,13 +268,13 @@ Puszek refuses some roles that Carl-bot may have allowed:
 | --- | --- |
 | Reaction role message | `/roles panel create` + one `/roles panel add` per role |
 | Message text / embed | `title` and `description` of the panel (without a description the panel lists its roles) |
-| Emoji -> role | `/roles panel add panel role emoji:<emoji> label:<text>` |
+| Emoji and role | `/roles panel add panel role emoji:<emoji> label:<text>` |
 | Normal mode (react to add, unreact to remove) | default: clicking toggles the role |
 | *Unique* mode (one role at a time) | `exclusive:True` |
 | Many roles on one message | `style:select` keeps it compact (up to 25 roles) |
 | Other modes (verify, reversed, binding, temporary, limits) | not supported; use onboarding for the rules role |
 
-Example: a Carl-bot message in `#roles` with 🔴 -> *CTF*, 🔵 -> *Web*, 🟢 -> *Forensics*:
+Example: a Carl-bot message in `#roles` with 🔴 for *CTF*, 🔵 for *Web* and 🟢 for *Forensics*:
 
 ```
 /roles panel create name:interests title:Pick your interests style:buttons

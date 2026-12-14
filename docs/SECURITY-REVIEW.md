@@ -60,7 +60,7 @@ tests.
 | L9 | A hostile feed could block the bot for seconds: cleaning 100,000 `<` characters took 4 seconds. | Parse feeds in a thread and in linear time |
 | L10 | 14 uses of `/backup create` deleted all daily backups. | Rate limit manual backups |
 | L11 | Event and announcement lists escaped `@` but not `<#channel>` mentions. Nothing could ping. | Use one escaping helper for events and polls |
-| L12 | Event autocomplete failed on very long numbers and on characters such as `²`. | Require channel access for lock, slowmode and event posts |
+| L12 | Event autocomplete failed on numbers too long for the database and on characters such as `²`. | Require channel access for lock, slowmode and event posts |
 | L13 | The bot image contained pip and setuid programs. The containers had no process limit, the bot had no memory limit, and `/tmp` allowed running programs. | Harden the containers |
 
 ## Result per area

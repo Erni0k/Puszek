@@ -14,7 +14,7 @@ Portal, the host, backups and uptime alerts. In short:
 
 1. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications),
    owned by a team, with **Public Bot** off.
-2. Under **Bot -> Privileged Gateway Intents** enable **Server Members Intent** and
+2. Under **Bot, Privileged Gateway Intents** enable **Server Members Intent** and
    **Message Content Intent**. Presence intent is not needed.
 3. Invite the bot with the link from `python -m bot.tools.invite APPLICATION_ID --guild-id
    SERVER_ID`. It has the scopes `bot` and `applications.commands` and the permissions
@@ -102,7 +102,7 @@ Each module's section below describes its commands and options.
 
 Two files, both ignored by git:
 
-- `.env` - secrets and deployment settings. Copy from [.env.example](.env.example).
+- `.env` holds secrets and deployment settings. Copy from [.env.example](.env.example).
 
   | Variable | Required | Default |
   | --- | --- | --- |
@@ -115,7 +115,7 @@ Two files, both ignored by git:
   | `NVD_API_KEY` | no | empty (`/cve` limited to 5 NVD requests per 30 s) |
   | `HEARTBEAT_URL` | no | empty (no uptime pings; see [DEPLOYMENT.md](docs/DEPLOYMENT.md#6-uptime-alerts)) |
 
-- `config.yaml` - channel IDs (including log channels), board and moderator roles,
+- `config.yaml` holds channel IDs (including log channels), board and moderator roles,
   thresholds, cooldowns, the time zone and the outgoing HTTP domain allowlist. Copy from
   [config.example.yaml](config.example.yaml). Unknown keys and invalid IDs are rejected at
   startup. Channels (including `channels.alerts`), the member and newcomer roles,
@@ -209,7 +209,7 @@ enabled again.
 
 **Locks.** `/lock` and `/lockdown` deny Send Messages, Send Messages in Threads, Create
 Threads and Add Reactions to `@everyone` and `roles.member`, and store each previous
-overwrite (or its absence), so unlocking restores the permissions exactly. Channels those
+overwrite (or its absence), so unlocking restores the same permissions. Channels those
 roles cannot see (staff channels) are not touched, and categories are skipped. Staff roles
 without their own Send Messages overwrite are locked out of public channels too; slash
 commands keep working. If some overwrites cannot be restored, run `/unlockdown` again.
@@ -235,7 +235,7 @@ Replaces the MEE6 and Carl-bot welcome messages. There is no email verification.
    `{rules}`. Only the new member is pinged, whatever the template contains.
 4. **Rules.** Set `onboarding.rules_title`, `onboarding.rules_text` and
    `onboarding.accept_label` in `config.yaml`, then run `/rules post [channel]` (admin).
-   The button keeps working after restarts; posting again simply adds a new message.
+   The button keeps working after restarts; posting again adds a new message.
 5. **Form (optional).** `onboarding.survey` holds up to 5 questions (e.g. field of study,
    year, experience level); each is a select menu whose options map to roles. After
    accepting the rules the member gets the form; the chosen option's role is given and the
@@ -357,7 +357,7 @@ and Puszek rules that are no longer configured are deleted.
 
 Alerts go to `channels.alerts` (or `channels.mod_log` when it is not set) and ping the
 `roles.board` roles (`antiraid.ping_board`); they are the only messages that ping roles.
-Make the board role mentionable (Server Settings -> Roles), since the bot does not get the
+Make the board role mentionable (Server Settings, Roles), since the bot does not get the
 Mention Everyone permission.
 
 - **Join spikes.** Joins of `thresholds.raid_join_count` (10) different accounts within
@@ -400,7 +400,7 @@ are left out and listed in the result.
   `antiraid.auto_lockdown: false`.
 - Staff who clean up many channels or ban many raiders at once: add them to
   `antiraid.trusted_ids`, or raise `nuke_action_limit`. Keep the limit low otherwise: a
-  compromised staff account is exactly what anti-nuke is for.
+  compromised staff account is what anti-nuke is for.
 - Anti-nuke needs **View Audit Log**, **Manage Roles** and the bot's role above the staff
   roles it should be able to remove.
 
@@ -414,7 +414,7 @@ refused.
 
 | Command | Level | What it does |
 | --- | --- | --- |
-| `/event create title description start end [location] [voice_channel] [announce_in] [weekly]` | moderator | Create the Discord scheduled event and post the announcement with **Sign up** and **I'm here** buttons. Give a `location` (e.g. a room) or a voice or stage channel. `end` can be just `20:00` on the start day. |
+| `/event create title description start end [location] [voice_channel] [announce_in] [weekly]` | moderator | Create the Discord scheduled event and post the announcement with **Sign up** and **I'm here** buttons. Give a `location` (e.g. a room) or a voice or stage channel. `end` can be a time only, such as `20:00`, for the start day. |
 | `/event cancel event` | moderator | Cancel the event (and stop its weekly repeats); signed-up members get a DM |
 | `/event list` | moderator | Upcoming events with links |
 | `/event attendance export event` | admin | The attendance list as a CSV file (ephemeral) |

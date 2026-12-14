@@ -44,9 +44,9 @@ An application owned by one person's account is lost when that person leaves the
 loses their account. Create a team and let the team own the application.
 
 1. Every person who will have access turns on **two-factor authentication** in Discord
-   (*User Settings -> My Account -> Enable Two-Factor Auth*). Whoever is on the team can
+   (*User Settings, My Account, Enable Two-Factor Auth*). Whoever is on the team can
    take over the bot, so this is not optional.
-2. Open the [Developer Portal](https://discord.com/developers/teams) -> **Teams -> New
+2. Open the [Developer Portal](https://discord.com/developers/teams), **Teams, New
    Team**. Name it after the club.
 3. **Invite 2-3 board members**, no more. Roles in the team:
 
@@ -58,7 +58,7 @@ loses their account. Create a team and let the team own the application.
 
    When the board changes, the old members are removed and the new ones invited; the
    owner transfers ownership before leaving.
-4. **Applications -> New Application**, name it *Puszek* and choose the team as the owner.
+4. **Applications, New Application**, name it *Puszek* and choose the team as the owner.
 
 For the test server create a second application, *Puszek (test)*, in the same team. It
 gets its own token, so a leak of the test token does not touch the club server.
@@ -91,7 +91,7 @@ In the application:
 
 On the club server (*Server Settings*):
 
-- *Safety Setup -> Permissions -> Require 2FA for moderator actions*: **on**. Then staff
+- *Safety Setup, Permissions, Require 2FA for moderator actions*: **on**. Then staff
   without 2FA cannot ban, kick or delete messages, even if their account is taken over.
 - In *Roles*, give the staff roles only what they use. Nobody needs Administrator for
   everyday moderation; Puszek's staff levels come from `roles.board` and
@@ -124,7 +124,7 @@ module needs which permission.
 
 After inviting:
 
-1. *Server Settings -> Roles*: drag the **Puszek** role above every role it hands out
+1. *Server Settings, Roles*: drag the **Puszek** role above every role it hands out
    (member, newcomer, roles on panels) and above the roles of members it moderates.
    Keep it below the board's roles.
 2. Do not add permissions to the Puszek role by hand later. If a module needs more, it is
@@ -375,7 +375,7 @@ again to return to `latest`.
 A leaked token lets anyone act as the bot with all its permissions. Act at once; minutes
 count. Any team admin can do it.
 
-1. **Reset the token:** Developer Portal -> Puszek -> **Bot -> Reset Token** (2FA code).
+1. **Reset the token:** Developer Portal, Puszek, **Bot, Reset Token** (2FA code).
    The old token stops working immediately and the bot goes offline.
 2. **Put the new token in** `.env` on the host and recreate the container:
 
@@ -385,7 +385,7 @@ count. Any team admin can do it.
    ```
 
 3. **Check what happened** while the token was out:
-   - *Server Settings -> Audit Log*, filtered by the Puszek user: bans, kicks, deleted
+   - *Server Settings, Audit Log*, filtered by the Puszek user: bans, kicks, deleted
      channels or roles, new webhooks, changed permissions;
    - Puszek's own alerts in `channels.alerts` and the `server_log` channel;
    - for damage to channels or roles: `/backup list` and `/backup restore` (server owner).
@@ -422,7 +422,7 @@ The images contain no secrets. The bot's Dockerfile copies only `pyproject.toml`
 runtime, from `.env` and `backup.env` on the host.
 
 New packages on GHCR may start as private. To pull without logging in, make them public
-in *GitHub -> Packages -> puszek -> Package settings*.
+in *GitHub, Packages, puszek, Package settings*.
 
 To build the images yourself (both architectures, without publishing):
 
