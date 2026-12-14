@@ -12,11 +12,11 @@ from sqlalchemy import func, select
 
 from bot.cogs.moderation.cog import Moderation, parse_duration_option, summarize
 from bot.cogs.moderation.models import ModCase, SavedOverwrite, TempBan
+from bot.cogs.moderation.purge import PurgeFilter
 from bot.cogs.moderation.service import (
     LOCK_PERMISSIONS,
     Action,
     ModerationService,
-    PurgeFilter,
     audit_reason,
     escalation_step,
     is_own_ban,

@@ -12,12 +12,12 @@ from discord.ext import commands, tasks
 from sqlalchemy import delete
 
 from bot.cogs.moderation.models import TempBan
+from bot.cogs.moderation.purge import PurgeFilter, protected_channel_ids
 from bot.cogs.moderation.service import (
     ACTION_COLOURS,
     ActionResult,
     LockResult,
     ModerationService,
-    PurgeFilter,
     as_utc,
     case_fields,
     case_title,
@@ -67,15 +67,6 @@ def summarize(result: ActionResult, done: str) -> str:
     elif result.escalation_error:
         lines.append(f"Escalation failed: {result.escalation_error}")
     return "\n".join(lines)
-
-
-def protected_channel_ids(bot: PuszekBot) -> set[int]:
-    """Channels that hold the audit trail. /purge refuses them, so staff cannot use the bot
-    to delete the record of what they did."""
-    settings, tickets = bot.settings_store, bot.config.tickets
-    ids = {settings.get(f"channels.{kind.value}") for kind in LogChannel}
-    ids |= {settings.get("channels.alerts"), tickets.archive_channel, tickets.reports_channel}
-    return {int(i) for i in ids if i is not None}
 
 
 def lock_summary(result: LockResult) -> str:
