@@ -14,7 +14,9 @@ uv run pytest
 uv run bandit -c pyproject.toml -r bot
 ```
 
-CI runs them on every push and pull request, together with pip-audit and gitleaks.
+CI runs them on every push and pull request, together with pip-audit and gitleaks. Other workflows
+build the bot and backup images and this site. They publish from `main`, and the images also from
+`v*` tags.
 
 ## Structure
 
@@ -37,7 +39,7 @@ CI runs them on every push and pull request, together with pip-audit and gitleak
 uv run --group docs python -m mkdocs serve
 ```
 
-The commands, settings and permissions come from the code through
+The commands and settings come from the code through
 [tools/mkdocs_hooks.py](../tools/mkdocs_hooks.py), so a new command appears without editing a page.
 A push to `main` publishes the site.
 

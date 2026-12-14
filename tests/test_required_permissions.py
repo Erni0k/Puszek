@@ -19,7 +19,7 @@ from bot.core.required_permissions import (
 from bot.tools import invite
 
 COGS = {name.rsplit(".", 1)[1] for name in discover_cogs()}
-README = Path(__file__).resolve().parents[1] / "README.md"
+PERMISSIONS_PAGE = Path(__file__).resolve().parents[1] / "docs" / "permissions.md"
 
 
 def test_permission_names_are_real() -> None:
@@ -72,7 +72,7 @@ def test_invite_cli(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 @pytest.mark.parametrize("need", REQUIRED_PERMISSIONS, ids=lambda n: n.permission)
-def test_readme_lists_permission(need) -> None:
+def test_docs_list_permission(need) -> None:
     name = need.permission.replace("_", " ")
     shown = {"view channel": "view channels", "manage guild": "manage server"}.get(name, name)
-    assert shown in README.read_text(encoding="utf-8").lower()
+    assert shown in PERMISSIONS_PAGE.read_text(encoding="utf-8").lower()
