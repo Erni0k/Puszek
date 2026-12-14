@@ -24,7 +24,7 @@ from bot.cogs.antiraid.detectors import (
     security_alert,
 )
 from bot.cogs.moderation import get_moderation
-from bot.core.cooldowns import CooldownView
+from bot.core.cooldowns import CooldownView, user_cooldown
 from bot.core.errors import UserFacingError, report_error
 from bot.core.permissions import StaffLevel, require_staff
 from bot.utils.embeds import (
@@ -311,6 +311,8 @@ class Antiraid(commands.Cog):
 
     @backup_group.command(name="create", description="Back up channels, roles and permissions now")
     @require_staff(StaffLevel.ADMIN)
+    # Only backup_keep files are kept: more manual backups would push out the daily ones.
+    @user_cooldown(2, 3600)
     async def backup_create(self, interaction: discord.Interaction) -> None:
         if interaction.guild is None:
             raise UserFacingError("This can only be used on the server.")

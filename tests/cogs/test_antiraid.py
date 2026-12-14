@@ -17,7 +17,7 @@ from bot.cogs.antiraid.detectors import (
     security_alert,
 )
 from bot.config import BotConfig
-from bot.core.errors import UserFacingError
+from bot.core.errors import CooldownActiveError, UserFacingError
 
 NOW = datetime(2026, 12, 7, 3, 0, tzinfo=UTC)
 GUILD_ID = 42
@@ -497,3 +497,13 @@ async def test_take_backup_and_plan(setup, tmp_path) -> None:
         await setup.cog.load_plan(other, name)
     with pytest.raises(UserFacingError):
         await setup.cog.load_plan(guild, "../../etc/passwd")
+
+
+async def test_manual_backups_are_rate_limited() -> None:
+    _, cooldown = sorted(
+        antiraid_cog.Antiraid.backup_create.checks, key=lambda c: "cooldown" in c.__qualname__
+    )
+    interaction = SimpleNamespace(user=SimpleNamespace(id=1))
+    assert await cooldown(interaction) and await cooldown(interaction)
+    with pytest.raises(CooldownActiveError):
+        await cooldown(interaction)
