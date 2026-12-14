@@ -14,6 +14,10 @@ FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:$PATH"
+# The bot needs no package installer and no setuid programs at run time.
+RUN python -m pip uninstall --yes --root-user-action=ignore pip \
+    && rm -rf /usr/local/lib/python3.12/ensurepip \
+    && find / -xdev -type f -perm /6000 -exec chmod a-s {} +
 RUN groupadd --system --gid 10001 puszek \
     && useradd --system --uid 10001 --gid puszek --no-create-home --shell /usr/sbin/nologin puszek
 WORKDIR /app

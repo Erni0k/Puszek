@@ -10,7 +10,7 @@ services:
       CONFIG_PATH: /app/config.yaml
     read_only: true
     tmpfs:
-      - /tmp
+      - /tmp:noexec,nosuid,nodev,size=64m
     volumes:
       - ./data:/app/data
       - ./config.yaml:/app/config.yaml:ro
@@ -18,6 +18,9 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    # A leak or a flood must not take the whole host down.
+    mem_limit: 512m
+    pids_limit: 100
     # No ports: the bot only makes outbound connections to Discord.
 
   backup:
@@ -29,7 +32,7 @@ services:
       DATA_DIR: /data
     read_only: true
     tmpfs:
-      - /tmp
+      - /tmp:noexec,nosuid,nodev
     volumes:
       # Read-write only so SQLite can take its read lock; the script never writes here.
       - ./data:/data
@@ -37,3 +40,5 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    # No mem_limit: /tmp holds copies of the database and counts as memory.
+    pids_limit: 100

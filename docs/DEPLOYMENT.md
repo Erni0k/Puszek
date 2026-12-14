@@ -150,6 +150,7 @@ cp backup.env.example backup.env
 chmod 600 .env backup.env
 mkdir -p data
 sudo chown 10001:10001 data
+sudo chmod 700 data            # the database holds message logs and ticket transcripts
 ```
 
 The containers run as user 10001 and can write only to `data/`. Without git, download
