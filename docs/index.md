@@ -7,7 +7,7 @@ serves one server. It replaces MEE6 and Carl-bot.
 
 | You want to | Read |
 | --- | --- |
-| Use the bot as a member | [Member guide](member-guide.md) |
+| Use the bot as a member | [Member guide](member-guide.md), [po polsku](member-guide-pl.md) |
 | Find a command | [Commands](commands.md) |
 | Run the bot for the first time | [Getting started](getting-started.md) |
 | Set up a module | [Modules](modules/index.md) |

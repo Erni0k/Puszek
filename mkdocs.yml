@@ -60,7 +60,9 @@ validation:
 nav:
   - Home: index.md
   - Getting started: getting-started.md
-  - Member guide: member-guide.md
+  - Member guide:
+      - English: member-guide.md
+      - Polski: member-guide-pl.md
   - Commands: commands.md
   - Modules:
       - modules/index.md
