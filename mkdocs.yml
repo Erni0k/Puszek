@@ -1,0 +1,90 @@
+site_name: Puszek
+site_description: Discord bot for a student cybersecurity club
+site_url: https://erni0k.github.io/Puszek/
+repo_url: https://github.com/Erni0k/Puszek
+repo_name: Erni0k/Puszek
+edit_uri: edit/main/docs/
+strict: true
+
+theme:
+  name: material
+  # System fonts: the site loads nothing from Google.
+  font: false
+  icon:
+    logo: material/shield-lock
+  features:
+    - navigation.tabs
+    - navigation.top
+    - navigation.indexes
+    - navigation.footer
+    - content.code.copy
+    - content.action.edit
+    - search.suggest
+    - search.highlight
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+hooks:
+  - tools/mkdocs_hooks.py
+
+markdown_extensions:
+  - admonition
+  - tables
+  - attr_list
+  - sane_lists
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - toc:
+      permalink: true
+
+validation:
+  links:
+    anchors: warn
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Member guide: member-guide.md
+  - Commands: commands.md
+  - Modules:
+      - modules/index.md
+      - Moderation: modules/moderation.md
+      - Automod: modules/automod.md
+      - Anti-raid and anti-nuke: modules/antiraid.md
+      - Logging: modules/logging.md
+      - Onboarding: modules/onboarding.md
+      - Role panels: modules/roles.md
+      - Tickets: modules/tickets.md
+      - Events: modules/events.md
+      - Announcements and polls: modules/announcements.md
+      - Suggestions: modules/suggestions.md
+      - Starboard: modules/starboard.md
+      - Feeds: modules/feeds.md
+      - Knowledge base: modules/knowledge.md
+      - Admin and system: modules/admin.md
+  - Configuration:
+      - Settings: configuration.md
+      - Permissions: permissions.md
+  - Operations:
+      - Deployment: DEPLOYMENT.md
+      - Moving from MEE6 and Carl-bot: MIGRATION.md
+      - Security review: SECURITY-REVIEW.md
+  - Project:
+      - Development: development.md
+      - Module list: SPEC.md

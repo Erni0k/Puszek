@@ -33,3 +33,6 @@ Thumbs.db
 backup.env
 *.age
 *.key
+
+# Documentation site
+site/
