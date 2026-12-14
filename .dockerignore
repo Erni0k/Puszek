@@ -6,6 +6,9 @@
 config.yaml
 data
 docs
+tools
+site
+mkdocs.yml
 tests
 **/__pycache__
 .pytest_cache

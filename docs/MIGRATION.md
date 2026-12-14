@@ -116,7 +116,7 @@ When every checklist is done and a week has passed without going back:
 ## Checklists
 
 Each checklist says what to set up in Puszek, what to turn off in the old bot and what to
-test. The README describes every option.
+test. The [module pages](modules/index.md) describe every option.
 
 ### Welcome messages
 
@@ -310,5 +310,5 @@ default to the role name.
    placeholders: MEE6 `{user}` and Carl-bot `{user.mention}` become `{member}`,
    `{user.name}`-style names become `{name}`, the server name becomes `{server}`.
 3. Set `channels.welcome`, then the onboarding roles and rules as described in the
-   README (*Onboarding*). If Carl-bot gave a role on joining or on a reaction under the
+   [Onboarding](modules/onboarding.md). If Carl-bot gave a role on joining or on a reaction under the
    rules, that is now the member role given by the button under `/rules post`.

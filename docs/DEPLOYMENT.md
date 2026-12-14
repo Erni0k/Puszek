@@ -119,7 +119,7 @@ Options:
   (syncing Discord AutoMod rules).
 
 The script prints the permissions and the link. Open the link as a server owner or admin,
-check the list on the Discord page and confirm. The README table *Permissions* says which
+check the list on the Discord page and confirm. The [permissions page](permissions.md) says which
 module needs which permission.
 
 After inviting:
@@ -168,14 +168,14 @@ that has only the `read:packages` scope:
 | `DISCORD_TOKEN` | the token from section 2.2 |
 | `GUILD_ID` | ID of the club server (or the test server) |
 | `TICKET_HASH_SALT` | `openssl rand -hex 32`; leave empty to turn anonymous reports off |
-| `NVD_API_KEY` | optional, see the README |
+| `NVD_API_KEY` | optional, see [Feeds](modules/feeds.md) |
 | `HEARTBEAT_URL` | ping URL from section 6 |
 | `PUSZEK_TAG` | optional, pins the image version (section 8) |
 
 ### 4.3 `config.yaml`
 
 Fill in the board and moderator role IDs, the channel IDs and the time zone.
-`config.example.yaml` and the README describe each key. Section 5 creates the log channels
+`config.example.yaml` and the [configuration page](configuration.md) describe each key. Section 5 creates the log channels
 and roles for you if they do not exist yet.
 
 ### 4.4 Start
@@ -219,7 +219,7 @@ docker compose run --rm puszek python -m bot.tools.bootstrap --apply
 
 New log channels go into a `puszek-logs` category that `@everyone` cannot see. The board
 and moderator roles can read it and only the bot can post. New roles have no permissions,
-so set up their channel access yourself (see *Onboarding* in the README). The script never
+so set up their channel access yourself (see [Onboarding](modules/onboarding.md)). The script never
 edits or deletes anything.
 
 At the end it prints a YAML block with the IDs. Copy it into `config.yaml` (merging with

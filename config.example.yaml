@@ -37,7 +37,7 @@ roles:
   # Role for accounts younger than onboarding.quarantine_days (restricted channels)
   newcomer: null
 
-# Also editable with /config set. See the README for how to tune them.
+# Also editable with /config set. See docs/modules/ for how to tune them.
 thresholds:
   # Anti-raid: this many joins within the window lock the server down
   raid_join_count: 10
@@ -224,7 +224,7 @@ tickets:
     To report a violation without your name, use **Report anonymously**.
 
 # Feeds module: RSS news to channels.news, CISA KEV to channels.cve_alerts, /cve lookups.
-# Every feed host must also be in http.allowed_domains. See the README to add a feed.
+# Every feed host must also be in http.allowed_domains. See docs/modules/feeds.md to add a feed.
 feeds:
   rss:
     - name: Sekurak
