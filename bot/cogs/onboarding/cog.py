@@ -156,9 +156,7 @@ class Onboarding(commands.Cog):
         if role is None:
             log.warning("Configured %s does not exist", key)
             return None
-        problem = bot_role_problem(role, guild.me)
-        if role.id in staff_role_ids(self.bot.config.roles):
-            problem = "It is a staff role."
+        problem = bot_role_problem(role, guild.me, staff_role_ids(self.bot.config.roles))
         if problem:
             log.warning("Configured %s cannot be assigned: %s", key, problem)
             return None
@@ -384,7 +382,7 @@ class Onboarding(commands.Cog):
         def usable(role_id: int) -> discord.Role | None:
             nonlocal skipped
             role = guild.get_role(role_id)
-            if role is None or role_id in reserved or bot_role_problem(role, guild.me):
+            if role is None or bot_role_problem(role, guild.me, reserved):
                 skipped += 1
                 return None
             return role

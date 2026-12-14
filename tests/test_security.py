@@ -12,7 +12,7 @@ from discord import app_commands
 
 from bot.config import BotConfig, Settings
 from bot.core.bot import ALLOWED_MENTIONS, PuszekBot
-from bot.core.permissions import StaffLevel, required_level
+from bot.core.permissions import staff_checks
 
 BOT_DIR = Path(__file__).parent.parent / "bot"
 SOURCES = {path.relative_to(BOT_DIR).as_posix(): path for path in BOT_DIR.rglob("*.py")}
@@ -57,7 +57,7 @@ async def commands(tmp_path) -> list[app_commands.Command]:
 
 
 async def test_only_listed_commands_are_public(commands) -> None:
-    public = {c.qualified_name for c in commands if required_level(c) is StaffLevel.NONE}
+    public = {c.qualified_name for c in commands if not staff_checks(c)}
     assert public == PUBLIC_COMMANDS
     assert len(commands) > len(public)
 

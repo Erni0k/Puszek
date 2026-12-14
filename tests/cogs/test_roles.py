@@ -11,13 +11,10 @@ from sqlalchemy import select
 from bot.cogs.roles.cog import Roles
 from bot.cogs.roles.models import RolePanel, RolePanelEntry
 from bot.cogs.roles.panels import (
-    RESERVED_ROLE_MESSAGE,
     RoleButton,
     RoleSelect,
     build_panel_view,
     button_custom_id,
-    click_role_problem,
-    panel_role_problem,
     parse_button_custom_id,
     parse_select_custom_id,
     parse_select_values,
@@ -30,6 +27,11 @@ from bot.cogs.roles.panels import (
 from bot.config import BotConfig
 from bot.core.cooldowns import CooldownBucket
 from bot.core.errors import UserFacingError
+from bot.core.permissions import (
+    RESERVED_ROLE_MESSAGE,
+    bot_role_problem,
+    role_assignment_problem,
+)
 from bot.db.base import Base, create_engine, create_session_factory
 
 GUILD_ID = 42
@@ -160,13 +162,13 @@ def test_select_values_must_be_panel_roles() -> None:
 )
 def test_dangerous_permissions_are_refused(perm: str, actor, bot_member) -> None:
     role = FakeRole(RED, permissions=discord.Permissions(**{perm: True}))
-    assert panel_role_problem(role, actor, bot_member, set())
-    assert click_role_problem(role, bot_member, set())
+    assert role_assignment_problem(role, actor, bot_member, set())
+    assert bot_role_problem(role, bot_member, set())
 
 
 def test_safe_role_is_accepted(actor, bot_member) -> None:
-    assert panel_role_problem(FakeRole(RED), actor, bot_member, set()) is None
-    assert click_role_problem(FakeRole(RED), bot_member, set()) is None
+    assert role_assignment_problem(FakeRole(RED), actor, bot_member, set()) is None
+    assert bot_role_problem(FakeRole(RED), bot_member, set()) is None
 
 
 @pytest.mark.parametrize(
@@ -179,23 +181,23 @@ def test_safe_role_is_accepted(actor, bot_member) -> None:
     ],
 )
 def test_unassignable_roles_are_refused(role, actor, bot_member) -> None:
-    assert panel_role_problem(role, actor, bot_member, set())
-    assert click_role_problem(role, bot_member, set())
+    assert role_assignment_problem(role, actor, bot_member, set())
+    assert bot_role_problem(role, bot_member, set())
 
 
 def test_role_must_be_below_actor(bot_member) -> None:
     low_actor = make_member(10, top=10)
-    assert panel_role_problem(FakeRole(RED, position=10), low_actor, bot_member, set())
+    assert role_assignment_problem(FakeRole(RED, position=10), low_actor, bot_member, set())
     owner = make_member(OWNER_ID, top=1)
-    assert panel_role_problem(FakeRole(RED, position=10), owner, bot_member, set()) is None
+    assert role_assignment_problem(FakeRole(RED, position=10), owner, bot_member, set()) is None
 
 
 @pytest.mark.parametrize("role_id", [MOD_ROLE, BOARD_ROLE, MEMBER_ROLE, NEWCOMER_ROLE])
 def test_reserved_roles_are_refused(role_id: int, actor, bot_member) -> None:
     reserved = {MOD_ROLE, BOARD_ROLE, MEMBER_ROLE, NEWCOMER_ROLE}
     role = FakeRole(role_id)
-    assert panel_role_problem(role, actor, bot_member, reserved) == RESERVED_ROLE_MESSAGE
-    assert click_role_problem(role, bot_member, reserved) == RESERVED_ROLE_MESSAGE
+    assert role_assignment_problem(role, actor, bot_member, reserved) == RESERVED_ROLE_MESSAGE
+    assert bot_role_problem(role, bot_member, reserved) == RESERVED_ROLE_MESSAGE
 
 
 def test_toggle_plan() -> None:
@@ -411,9 +413,9 @@ async def test_add_refuses_dangerous_and_reserved_roles(cog, db, guild, roles) -
     dangerous = FakeRole(GREEN, permissions=discord.Permissions(ban_members=True))
     with pytest.raises(UserFacingError, match="elevated"):
         await cog.add.callback(cog, make_interaction(guild, actor), "colours", dangerous)
-    with pytest.raises(UserFacingError, match="Staff"):
+    with pytest.raises(UserFacingError, match="reserved for staff"):
         await cog.add.callback(cog, make_interaction(guild, actor), "colours", roles[MOD_ROLE])
-    with pytest.raises(UserFacingError, match="Staff"):
+    with pytest.raises(UserFacingError, match="reserved for staff"):
         member_role = FakeRole(MEMBER_ROLE)
         await cog.add.callback(cog, make_interaction(guild, actor), "colours", member_role)
 

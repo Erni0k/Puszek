@@ -16,10 +16,8 @@ from bot.cogs.roles.panels import (
     RoleButton,
     RoleSelect,
     build_panel_view,
-    click_role_problem,
     describe_changes,
     panel_embed,
-    panel_role_problem,
     parse_select_values,
     toggle_plan,
     validate_emoji,
@@ -27,7 +25,13 @@ from bot.cogs.roles.panels import (
 )
 from bot.core.cooldowns import CooldownBucket
 from bot.core.errors import CooldownActiveError, UserFacingError
-from bot.core.permissions import StaffLevel, require_staff, reserved_role_ids
+from bot.core.permissions import (
+    StaffLevel,
+    bot_role_problem,
+    require_staff,
+    reserved_role_ids,
+    role_assignment_problem,
+)
 from bot.utils.embeds import Trusted, info_embed, success_embed
 
 if TYPE_CHECKING:
@@ -141,7 +145,7 @@ class Roles(commands.Cog):
             role = guild.get_role(role_id)
             if role is None:
                 raise UserFacingError("This role no longer exists. Please tell the staff.")
-            if click_role_problem(role, me, reserved):
+            if bot_role_problem(role, me, reserved):
                 raise UserFacingError(
                     "This role cannot be self-assigned anymore. Please tell the staff."
                 )
@@ -154,7 +158,7 @@ class Roles(commands.Cog):
         remove = [
             r
             for r in (guild.get_role(i) for i in remove_ids)
-            if r is not None and click_role_problem(r, me, reserved) is None
+            if r is not None and bot_role_problem(r, me, reserved) is None
         ]
         if add:
             await member.add_roles(*add, reason=AUDIT_REASON)
@@ -252,7 +256,7 @@ class Roles(commands.Cog):
         description: app_commands.Range[str, 1, 100] | None = None,
     ) -> None:
         guild, actor = _context(interaction)
-        problem = panel_role_problem(role, actor, guild.me, reserved_role_ids(self.bot))
+        problem = role_assignment_problem(role, actor, guild.me, reserved_role_ids(self.bot))
         if problem:
             raise UserFacingError(problem)
         emoji = validate_emoji(emoji)

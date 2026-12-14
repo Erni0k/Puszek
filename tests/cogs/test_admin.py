@@ -15,6 +15,7 @@ from bot.cogs.admin.cog import (
 )
 from bot.config import BotConfig
 from bot.core.errors import UserFacingError
+from bot.core.permissions import StaffCheck, StaffLevel, staff_checks
 from bot.core.settings import SPECS, SettingError
 
 OWNER_ID = 1
@@ -68,74 +69,76 @@ def admin(guild) -> MagicMock:
 
 def test_set_channel(guild, admin) -> None:
     guild.get_channel.return_value = make_channel(guild)
-    value = resolve_value(SPECS["channels.mod_log"], f"<#{CHANNEL_ID}>", guild, admin)
+    value = resolve_value(SPECS["channels.mod_log"], f"<#{CHANNEL_ID}>", guild, admin, set())
     assert value == CHANNEL_ID
     guild.get_channel.assert_called_with(CHANNEL_ID)
 
 
 def test_set_channel_missing_or_wrong_type(guild, admin) -> None:
     with pytest.raises(SettingError):
-        resolve_value(SPECS["channels.mod_log"], str(CHANNEL_ID), guild, admin)
+        resolve_value(SPECS["channels.mod_log"], str(CHANNEL_ID), guild, admin, set())
     guild.get_channel.return_value = MagicMock(spec=discord.VoiceChannel)
     with pytest.raises(SettingError):
-        resolve_value(SPECS["channels.mod_log"], str(CHANNEL_ID), guild, admin)
+        resolve_value(SPECS["channels.mod_log"], str(CHANNEL_ID), guild, admin, set())
 
 
 def test_set_channel_bot_cannot_send(guild, admin) -> None:
     guild.get_channel.return_value = make_channel(guild, can_send=False)
     with pytest.raises(SettingError, match="Send Messages"):
-        resolve_value(SPECS["channels.mod_log"], str(CHANNEL_ID), guild, admin)
+        resolve_value(SPECS["channels.mod_log"], str(CHANNEL_ID), guild, admin, set())
 
 
 def test_set_channel_from_other_guild(guild, admin) -> None:
     guild.get_channel.return_value = make_channel(SimpleNamespace(id=7))
     with pytest.raises(SettingError):
-        resolve_value(SPECS["channels.mod_log"], str(CHANNEL_ID), guild, admin)
+        resolve_value(SPECS["channels.mod_log"], str(CHANNEL_ID), guild, admin, set())
 
 
 def test_set_role(guild, admin) -> None:
     guild.get_role.return_value = make_role(5)
-    assert resolve_value(SPECS["roles.member"], f"<@&{ROLE_ID}>", guild, admin) == ROLE_ID
+    assert resolve_value(SPECS["roles.member"], f"<@&{ROLE_ID}>", guild, admin, set()) == ROLE_ID
 
 
 def test_cannot_grant_higher_role_via_config(guild, admin) -> None:
     guild.get_role.return_value = make_role(30)  # above the admin's own top role
     with pytest.raises(SettingError, match="below your highest role"):
-        resolve_value(SPECS["roles.member"], str(ROLE_ID), guild, admin)
+        resolve_value(SPECS["roles.member"], str(ROLE_ID), guild, admin, set())
 
 
 def test_cannot_configure_privileged_role(guild, admin) -> None:
     guild.get_role.return_value = make_role(5, discord.Permissions(ban_members=True))
     with pytest.raises(SettingError, match="elevated"):
-        resolve_value(SPECS["roles.member"], str(ROLE_ID), guild, admin)
+        resolve_value(SPECS["roles.member"], str(ROLE_ID), guild, admin, set())
 
 
 @pytest.mark.parametrize("staff", ["board", "moderators"])
 @pytest.mark.parametrize("key", ["roles.member", "roles.newcomer"])
 async def test_cannot_configure_staff_role(guild, admin, staff, key) -> None:
-    guild.get_role.return_value = make_role(5)  # below the admin, no elevated permissions
+    role = make_role(5)  # below the admin, no elevated permissions
+    role.id = ROLE_ID
+    guild.get_role.return_value = role
     bot = SimpleNamespace(
         config=BotConfig.model_validate({"roles": {staff: [ROLE_ID]}}),
         settings_store=SimpleNamespace(set=AsyncMock()),
     )
     group = ConfigGroup(SimpleNamespace(bot=bot))  # type: ignore[arg-type]
     interaction = MagicMock(guild=guild, user=admin)
-    with pytest.raises(UserFacingError, match="Staff roles"):
+    with pytest.raises(UserFacingError, match="reserved for staff"):
         await group.set_.callback(group, interaction, key, str(ROLE_ID))
     bot.settings_store.set.assert_not_awaited()
 
 
 def test_set_unknown_role(guild, admin) -> None:
     with pytest.raises(SettingError):
-        resolve_value(SPECS["roles.member"], str(ROLE_ID), guild, admin)
+        resolve_value(SPECS["roles.member"], str(ROLE_ID), guild, admin, set())
 
 
 def test_clear_and_plain_values(guild, admin) -> None:
-    assert resolve_value(SPECS["channels.mod_log"], "none", guild, admin) is None
-    assert resolve_value(SPECS["thresholds.spam_message_count"], "4", guild, admin) == 4
-    assert resolve_value(SPECS["messages.welcome"], "Hi!", guild, admin) == "Hi!"
+    assert resolve_value(SPECS["channels.mod_log"], "none", guild, admin, set()) is None
+    assert resolve_value(SPECS["thresholds.spam_message_count"], "4", guild, admin, set()) == 4
+    assert resolve_value(SPECS["messages.welcome"], "Hi!", guild, admin, set()) == "Hi!"
     with pytest.raises(SettingError):
-        resolve_value(SPECS["thresholds.spam_message_count"], "lots", guild, admin)
+        resolve_value(SPECS["thresholds.spam_message_count"], "lots", guild, admin, set())
 
 
 def test_format_value() -> None:
@@ -160,5 +163,4 @@ def test_commands_require_admin_on_every_subcommand() -> None:
     for group in groups.values():
         assert group.default_permissions == discord.Permissions(manage_guild=True)
         for command in group.commands:
-            checks = [c.__qualname__ for c in command.checks]
-            assert any("require_staff" in q for q in checks), command.name
+            assert staff_checks(command) == [StaffCheck(StaffLevel.ADMIN)], command.name

@@ -107,7 +107,10 @@ exposes them.
   `default_permissions` on a command only hides it in the UI; never rely on it.
   Before acting on a member (warn, timeout, kick, ban, role change) call
   `ensure_can_act_on(actor, target)` (raises a user-facing error) or `can_act_on(...)`.
-  Before configuring a role the bot will hand out, check `role_assignment_problem(...)`.
+  Before configuring a role the bot will hand out, check
+  `role_assignment_problem(...)`, and `bot_role_problem(...)` each time it does. Both take the
+  role IDs to refuse: `reserved_role_ids(bot)`, or `staff_role_ids(roles)` for the onboarding
+  roles themselves.
 - **Errors.** Raise `UserFacingError("Short message.")` for expected failures; the user
   gets it as an ephemeral reply. Let unexpected exceptions propagate: the global handler
   replies with a generic message and an error ID, logs the traceback and posts type and

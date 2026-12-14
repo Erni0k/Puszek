@@ -25,6 +25,7 @@ from bot.cogs.moderation.service import (
 )
 from bot.config import BotConfig, EscalationStep, ModerationConfig, load_bot_config
 from bot.core.errors import MissingStaffLevelError, UserFacingError
+from bot.core.permissions import staff_checks
 from bot.db.base import Base, create_engine, create_session_factory
 from bot.utils.time import parse_duration
 
@@ -204,6 +205,7 @@ def interaction_for(user, guild) -> SimpleNamespace:
     return SimpleNamespace(
         user=user,
         guild=guild,
+        guild_id=guild.id,
         client=SimpleNamespace(
             home_guild_id=GUILD_ID,
             config=BotConfig.model_validate(
@@ -254,10 +256,8 @@ async def test_case_subcommands_require_moderator(guild) -> None:
 
 
 async def _run_checks(command, interaction) -> bool:
-    for check in command.checks:
-        if getattr(check, "__qualname__", "").startswith("require_staff"):
-            return await check(interaction)
-    raise AssertionError(f"/{command.name} has no require_staff check")
+    (check,) = staff_checks(command)
+    return await check(interaction)
 
 
 async def test_cannot_warn_higher_or_equal_role(service, guild, mod) -> None:

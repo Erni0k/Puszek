@@ -35,7 +35,7 @@ from bot.cogs.events.models import ClubEvent, EventAttendance, EventSignup, Even
 from bot.cogs.events.views import CHECKIN, SIGNUP, EventButton, build_event_view
 from bot.config import BotConfig
 from bot.core.errors import MissingStaffLevelError, UserFacingError
-from bot.core.permissions import StaffLevel, required_level
+from bot.core.permissions import StaffCheck, StaffLevel, staff_checks
 from bot.db.base import Base, create_engine, create_session_factory
 from bot.utils.time import format_local, parse_local_datetime
 
@@ -511,12 +511,12 @@ async def test_export_requires_admin(setup) -> None:
     member.id = 7
     member.guild = SimpleNamespace(owner_id=1)
     member.roles = [SimpleNamespace(id=moderator_role)]
-    interaction = SimpleNamespace(client=setup.bot, guild=SimpleNamespace(id=GUILD_ID), user=member)
+    interaction = SimpleNamespace(client=setup.bot, guild_id=GUILD_ID, user=member)
     (check,) = Events.export.checks
     with pytest.raises(MissingStaffLevelError):
         await check(interaction)
     for command in (Events.create, Events.list_, Events.cancel):
-        assert required_level(command) is StaffLevel.MODERATOR
+        assert staff_checks(command) == [StaffCheck(StaffLevel.MODERATOR)]
     (create_check,) = Events.create.checks
     assert await create_check(interaction)
 
