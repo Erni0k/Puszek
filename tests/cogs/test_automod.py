@@ -440,6 +440,34 @@ async def test_secret_check_runs_on_edits(setup) -> None:
     setup.channels[0].delete_messages.assert_awaited_once()
 
 
+async def test_edits_of_uncached_messages_are_checked(setup) -> None:
+    message = make_message(setup.member, setup.channels[0], "https://evil.com")
+    setup.cog.phishing = frozenset({"evil.com"})
+    message.edited_at = None  # only an embed was added
+    payload = SimpleNamespace(cached_message=None, message=message)
+    await setup.cog.on_raw_message_edit(payload)
+    message.edited_at = object()
+    await setup.cog.on_raw_message_edit(SimpleNamespace(cached_message=object(), message=message))
+    setup.service.timeout.assert_not_awaited()
+    await setup.cog.on_raw_message_edit(payload)
+    setup.service.timeout.assert_awaited_once()
+
+
+async def test_forwards_and_polls_are_checked(setup) -> None:
+    setup.cog.phishing = frozenset({"evil.com"})
+    forward = make_message(setup.member, setup.channels[0], "")
+    forward.message_snapshots = [
+        SimpleNamespace(content="https://evil.com", attachments=[SimpleNamespace(filename="a.exe")])
+    ]
+    poll = make_message(setup.member, setup.channels[0], "")
+    poll.poll = SimpleNamespace(
+        question="Nitro?", answers=[SimpleNamespace(text="yes"), SimpleNamespace(text="evil.com/x")]
+    )
+    assert setup.cog.check_phishing(forward).rule == "Phishing link"
+    assert setup.cog.check_attachments(forward).detail == "a.exe"
+    assert setup.cog.check_phishing(poll).rule == "Phishing link"
+
+
 async def test_spam_burst_deletes_all_and_times_out_once(setup) -> None:
     cog, channel = setup.cog, setup.channels[0]
     for i in range(6):

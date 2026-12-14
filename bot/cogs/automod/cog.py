@@ -85,6 +85,22 @@ def in_channels(channel: Any, configured: Iterable[int]) -> bool:
     return bool(channel_scope_ids(channel).intersection(configured))
 
 
+def message_text(message: discord.Message) -> str:
+    """Everything a member can write into a message: the content, forwarded messages and
+    poll texts."""
+    parts = [message.content or ""]
+    parts += [snapshot.content for snapshot in getattr(message, "message_snapshots", ())]
+    if poll := getattr(message, "poll", None):
+        parts += [str(poll.question), *(answer.text for answer in poll.answers)]
+    return "\n".join(part for part in parts if part)
+
+
+def message_attachments(message: discord.Message) -> list[discord.Attachment]:
+    """The attachments of a message, including forwarded ones."""
+    snapshots = getattr(message, "message_snapshots", ())
+    return [*message.attachments, *(a for s in snapshots for a in s.attachments)]
+
+
 def secret_dm(kinds: list[str], channel_name: str) -> str:
     labels = ", ".join(KIND_LABELS.get(kind, kind) for kind in kinds)
     return (
@@ -244,7 +260,7 @@ class Automod(commands.Cog):
     def check_secrets(self, message: discord.Message) -> Violation | None:
         if not self.options.detect_secrets:
             return None
-        kinds = secret_kinds(message.content)
+        kinds = secret_kinds(message_text(message))
         if not kinds:
             return None
         name = getattr(message.channel, "name", "a channel")
@@ -258,7 +274,7 @@ class Automod(commands.Cog):
     def check_attachments(self, message: discord.Message) -> Violation | None:
         blocked = [
             a.filename
-            for a in message.attachments
+            for a in message_attachments(message)
             if det.blocked_attachment(a.filename, self.options.blocked_extensions)
         ]
         if not blocked or in_channels(message.channel, self.options.attachment_channels):
@@ -275,7 +291,7 @@ class Automod(commands.Cog):
 
     def check_phishing(self, message: discord.Message) -> Violation | None:
         blocklist = self.phishing | set(self.options.blocked_domains)
-        found = det.blocked_domains(message.content, blocklist, self.options.allowed_domains)
+        found = det.blocked_domains(message_text(message), blocklist, self.options.allowed_domains)
         if not found:
             return None
         return Violation(
@@ -312,7 +328,7 @@ class Automod(commands.Cog):
     async def check_invites(self, message: discord.Message) -> Violation | None:
         if not self.options.block_invites:
             return None
-        for code in det.extract_invites(message.content):
+        for code in det.extract_invites(message_text(message)):
             if code in self.options.allowed_invite_codes:
                 continue
             known, guild_id = await self.resolve_invite(code)
@@ -336,7 +352,7 @@ class Automod(commands.Cog):
         """Rate, duplicate and cross-channel checks; needs the message tracked first."""
         user = message.author.id
         opts = self.options
-        if det.has_link(message.content):
+        if det.has_link(message_text(message)):
             verdict = self.tracker.check_cross_channel(
                 user,
                 channels=opts.compromised_channel_count,
@@ -379,7 +395,7 @@ class Automod(commands.Cog):
 
     def check_formatting(self, message: discord.Message) -> Violation | None:
         opts = self.options
-        text = message.content
+        text = message_text(message)
         emoji = det.count_emoji(text)
         if emoji > opts.max_emoji:
             detail = f"{emoji} emoji"
@@ -408,7 +424,7 @@ class Automod(commands.Cog):
             return violation
         if not edited:
             self.tracker.add(
-                message.author.id, message.id, message.channel.id, message.content or ""
+                message.author.id, message.id, message.channel.id, message_text(message)
             )
             if violation := self.check_bursts(message):
                 return violation
@@ -482,8 +498,9 @@ class Automod(commands.Cog):
             ("Action", outcome, False),
         ]
         private = is_ticket_place(message.channel, self.bot.config.tickets)
-        if violation.show_content and message.content and not private:
-            fields.append(("Message", truncate(message.content, EXCERPT_LIMIT), False))
+        text = message_text(message)
+        if violation.show_content and text and not private:
+            fields.append(("Message", truncate(text, EXCERPT_LIMIT), False))
         await self.bot.modlog.send(
             LogChannel.MOD,
             title=f"Automod: {violation.rule}",
@@ -515,6 +532,13 @@ class Automod(commands.Cog):
         if before.content == after.content:
             return
         await self.handle(after, edited=True)
+
+    @commands.Cog.listener()
+    async def on_raw_message_edit(self, payload: discord.RawMessageUpdateEvent) -> None:
+        """Edits of messages that are no longer cached, for which ``on_message_edit`` does
+        not run: a link could otherwise be edited into an old message."""
+        if payload.cached_message is None and payload.message.edited_at is not None:
+            await self.handle(payload.message, edited=True)
 
     # --- commands ------------------------------------------------------------------------
 
