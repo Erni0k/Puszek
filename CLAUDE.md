@@ -35,6 +35,7 @@ bot/
   core/bot.py       PuszekBot: intents, allowed mentions, cog autoload, home-guild lock
   core/tree.py      command tree: global checks (home guild, module enabled, cooldown)
   core/permissions.py  staff levels, require_staff, can_act_on
+  core/required_permissions.py  Discord permissions the bot is invited with, per module
   core/cooldowns.py per-user rate limits, CooldownView base class
   core/errors.py    error types and the global error handler
   core/modlog.py    ModLog: posting to log channels
@@ -46,10 +47,14 @@ bot/
   cogs/             one package per module, loaded automatically
   db/base.py        SQLAlchemy Base, engine and session factory
   db/migrations/    Alembic environment; all revisions in versions/
+  tools/            command-line tools: invite (invite link), bootstrap (log channels, roles)
   utils/            shared helpers (embeds.py: house-style embeds with escaping;
                     secrets.py: secret detection and redaction)
 tests/              pytest; cog tests in tests/cogs/, saved responses in tests/fixtures/
+backup/             backup container (SQLite copy, age encryption, rclone upload)
 docs/SPEC.md        module list and priorities
+docs/DEPLOYMENT.md  deployment, backups, updates, token rotation
+docs/MIGRATION.md   moving over from MEE6 and Carl-bot
 ```
 
 ## Commands
@@ -79,8 +84,9 @@ uv run python -m bot.main       # run the bot
    `config.example.yaml` (new fields need defaults so old configs stay valid).
 4. Add tests in `tests/cogs/test_<name>.py`. Test logic without a Discord connection
    (mock `discord` objects; keep pure logic in plain functions).
-5. Check permissions: use the narrowest Discord permissions possible and document any new
-   one in the README permissions table. Restrict admin commands with role checks from
+5. Check permissions: use the narrowest Discord permissions possible. Add any new one to
+   `REQUIRED_PERMISSIONS` in `bot/core/required_permissions.py` (the invite link is built
+   from it) and to the README permissions table. Restrict admin commands with role checks from
    `config.roles`.
 6. Use `bot.db` (async session factory) for database access; never build SQL from strings.
 

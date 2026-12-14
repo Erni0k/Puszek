@@ -9,11 +9,15 @@ pydantic-settings. Dependencies are managed with [uv](https://docs.astral.sh/uv/
 
 ## Discord setup
 
-1. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications)
-   and add a bot.
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) walks through the whole setup: the Developer
+Portal, the host, backups and uptime alerts. In short:
+
+1. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications),
+   owned by a team, with **Public Bot** off.
 2. Under **Bot -> Privileged Gateway Intents** enable **Server Members Intent** and
    **Message Content Intent**. Presence intent is not needed.
-3. Invite the bot with the scopes `bot` and `applications.commands` and the permissions
+3. Invite the bot with the link from `python -m bot.tools.invite APPLICATION_ID --guild-id
+   SERVER_ID`. It has the scopes `bot` and `applications.commands` and the permissions
    below. **Do not grant Administrator.**
 
 ### Intents
@@ -31,8 +35,9 @@ pydantic-settings. Dependencies are managed with [uv](https://docs.astral.sh/uv/
 
 ### Permissions
 
-The base bot (`/ping`, `/status`) only needs the first group. Modules add the rest as they
-are implemented.
+The invite script builds the link from this list, kept in
+[bot/core/required_permissions.py](bot/core/required_permissions.py). `--exclude MODULE`
+leaves out permissions only unused modules need; `--native-automod` adds Manage Server.
 
 | Permission | Needed by |
 | --- | --- |
@@ -46,11 +51,13 @@ are implemented.
 | Manage Roles, Manage Channels | anti-nuke (removing roles), `/backup restore` (recreating roles and channels) |
 | Manage Server | automod: syncing Discord AutoMod rules (only with `automod.native.enabled`); invite lookups do not need it |
 | Create Private Threads, Send Messages in Threads, Read Message History | tickets (mode `thread`) |
+| Manage Threads | tickets (mode `thread`: archiving and locking closed tickets) |
 | Manage Channels, Read Message History | tickets (mode `channel`: creating and deleting ticket channels) |
 | Attach Files | tickets (transcripts in `tickets.archive_channel`) |
-| Manage Events | events (creating, starting and ending Discord scheduled events) |
+| Create Events, Manage Events | events (creating, starting and ending Discord scheduled events) |
 | Attach Files | logging (bulk deletions as a `.txt` file) |
 | Create Public Threads, Send Messages in Threads | suggestions, for the discussion thread under each suggestion |
+| Manage Channels, Manage Roles | `bot.tools.bootstrap` (creating log channels and roles) |
 
 The bot only works on the server set in `GUILD_ID` and leaves any other server it is added
 to. Slash commands are registered only on that server.
@@ -106,6 +113,7 @@ Two files, both ignored by git:
   | `CONFIG_PATH` | no | `config.yaml` |
   | `TICKET_HASH_SALT` | no | empty (anonymous ticket reports off) |
   | `NVD_API_KEY` | no | empty (`/cve` limited to 5 NVD requests per 30 s) |
+  | `HEARTBEAT_URL` | no | empty (no uptime pings; see [DEPLOYMENT.md](docs/DEPLOYMENT.md#6-uptime-alerts)) |
 
 - `config.yaml` - channel IDs (including log channels), board and moderator roles,
   thresholds, cooldowns, the time zone and the outgoing HTTP domain allowlist. Copy from
@@ -623,13 +631,20 @@ uv run python -m bot.main
 cp .env.example .env
 cp config.example.yaml config.yaml
 mkdir -p data
-docker compose up -d --build
-docker compose logs -f
+docker compose up -d puszek
+docker compose logs -f puszek
 ```
 
-The container runs as a non-root user (UID 10001) with a read-only filesystem; only
-`./data` (the SQLite database) is writable. On Linux, make `data/` writable for that user:
-`sudo chown 10001:10001 data`. No ports are exposed. Migrations run on container start.
+`docker compose` pulls the image from GHCR (amd64 and arm64); `docker compose build`
+builds it from the checkout. The container runs as a non-root user (UID 10001) with a
+read-only filesystem; only `./data` (the SQLite database) is writable. On Linux, make
+`data/` writable for that user: `sudo chown 10001:10001 data`. No ports are exposed.
+Migrations run on container start.
+
+The `backup` service makes encrypted off-site backups and needs `backup.env`. Production
+setup, the bootstrap script for log channels and roles, updates and token rotation are in
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md); moving over from MEE6 and Carl-bot is in
+[docs/MIGRATION.md](docs/MIGRATION.md).
 
 ## Development
 
@@ -642,7 +657,8 @@ uv run bandit -c pyproject.toml -r bot
 ```
 
 CI (GitHub Actions) runs ruff, pytest, bandit, pip-audit and gitleaks on every push and
-pull request.
+pull request. A second workflow builds the bot and backup images for amd64 and arm64 and
+publishes them to GHCR from `main` and from `v*` tags.
 
 See [CLAUDE.md](CLAUDE.md) for project rules and how to add a new module (cog).
 
