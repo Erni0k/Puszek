@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import discord
 
+from bot.core.cooldowns import CooldownBucket
 from bot.utils.embeds import Colour, Field, Trusted, make_embed, truncate
 
 if TYPE_CHECKING:
@@ -17,6 +18,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 NO_MENTIONS = discord.AllowedMentions.none()
+ERROR_POSTS_PER_MINUTE = 10
 
 
 class LogChannel(enum.StrEnum):
@@ -32,6 +34,7 @@ class LogChannel(enum.StrEnum):
 class ModLog:
     def __init__(self, bot: PuszekBot) -> None:
         self.bot = bot
+        self._error_posts = CooldownBucket(ERROR_POSTS_PER_MINUTE, 60)
 
     def channel_for(self, kind: LogChannel) -> discord.abc.Messageable | None:
         channel_id = self.bot.settings_store.get(f"channels.{kind.value}")
@@ -67,6 +70,8 @@ class ModLog:
         channel = self.channel_for(kind)
         if channel is None:
             return None
+        if kind is LogChannel.BOT_ERRORS and self._error_posts.hit(kind):
+            return None  # a flood of errors stays in the process log only
         embed = make_embed(title, description, colour=colour, fields=fields, footer=footer)
         if user is not None:
             # Author names render as plain text, so they only need truncating.

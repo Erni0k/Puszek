@@ -66,13 +66,19 @@ class CooldownBucket:
         return len(self._hits)
 
 
+# Discord sends an autocomplete request at most every few keystrokes, so typing stays far
+# below this.
+AUTOCOMPLETE_RATE, AUTOCOMPLETE_PER_SECONDS = 20, 10
+
+
 class Cooldowns:
-    """The bot-wide buckets: one for all slash commands, one for all components."""
+    """The bot-wide buckets: slash commands, components with forms, and autocomplete."""
 
     def __init__(self, bot: PuszekBot, clock: Clock = time.monotonic) -> None:
         cfg = bot.config.cooldowns
         self.commands = CooldownBucket(cfg.command_rate, cfg.command_per_seconds, clock)
         self.buttons = CooldownBucket(cfg.button_rate, cfg.button_per_seconds, clock)
+        self.autocomplete = CooldownBucket(AUTOCOMPLETE_RATE, AUTOCOMPLETE_PER_SECONDS, clock)
 
 
 def user_cooldown(rate: int, per: float) -> Callable[[T], T]:
@@ -91,6 +97,19 @@ def user_cooldown(rate: int, per: float) -> Callable[[T], T]:
     return app_commands.check(predicate)
 
 
+def check_component(source: object, interaction: discord.Interaction[Any]) -> bool:
+    """Checks shared by views and forms: home guild, module state and the button limit."""
+    bot: PuszekBot = interaction.client  # type: ignore[assignment]
+    if interaction.guild_id != bot.home_guild_id:
+        return False
+    if not bot.modules.is_enabled_for(source):
+        raise ModuleDisabledError(module_of(source))
+    retry_after = bot.cooldowns.buttons.hit(interaction.user.id)
+    if retry_after:
+        raise CooldownActiveError(retry_after)
+    return True
+
+
 class CooldownView(discord.ui.View):
     """Base view for every module: per-user rate limit and the global error handler.
 
@@ -98,15 +117,7 @@ class CooldownView(discord.ui.View):
     """
 
     async def interaction_check(self, interaction: discord.Interaction[Any]) -> bool:
-        bot: PuszekBot = interaction.client  # type: ignore[assignment]
-        if interaction.guild_id != bot.home_guild_id:
-            return False
-        if not bot.modules.is_enabled_for(self):
-            raise ModuleDisabledError(module_of(self))
-        retry_after = bot.cooldowns.buttons.hit(interaction.user.id)
-        if retry_after:
-            raise CooldownActiveError(retry_after)
-        return True
+        return check_component(self, interaction)
 
     async def on_error(
         self, interaction: discord.Interaction[Any], error: Exception, item: discord.ui.Item[Any]
@@ -115,17 +126,12 @@ class CooldownView(discord.ui.View):
 
 
 class ModuleModal(discord.ui.Modal):
-    """Base modal for every module: home guild and module state checks and the global
-    error handler. Subclasses that override ``interaction_check`` must call ``super()``
-    first."""
+    """Base modal for every module: home guild, module state and rate limit checks
+    and the global error handler. Subclasses that override ``interaction_check`` must call
+    ``super()`` first."""
 
     async def interaction_check(self, interaction: discord.Interaction[Any]) -> bool:
-        bot: PuszekBot = interaction.client  # type: ignore[assignment]
-        if interaction.guild_id != bot.home_guild_id:
-            return False
-        if not bot.modules.is_enabled_for(self):
-            raise ModuleDisabledError(module_of(self))
-        return True
+        return check_component(self, interaction)
 
     async def on_error(self, interaction: discord.Interaction[Any], error: Exception) -> None:
         await handle_interaction_error(interaction, error)

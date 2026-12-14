@@ -82,7 +82,16 @@ def require_staff(level: StaffLevel) -> Callable[[T], T]:
             raise MissingStaffLevelError(level)
         return True
 
+    predicate.staff_level = level  # type: ignore[attr-defined]  # for required_level
     return app_commands.check(predicate)
+
+
+def required_level(command: Any) -> StaffLevel:
+    """The level :func:`require_staff` asks for on ``command``."""
+    checks = getattr(command, "checks", ())
+    return max(
+        (getattr(c, "staff_level", StaffLevel.NONE) for c in checks), default=StaffLevel.NONE
+    )
 
 
 def _is_owner(member: discord.Member) -> bool:
