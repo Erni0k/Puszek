@@ -23,11 +23,6 @@ Each module is a separate cog in `bot/cogs/` with its own migration and tests.
 | knowledge | Tags shown with `/tag` that never ping, managed by moderators with `/tags`, and `/resources` link lists from the config. Replaces Carl-bot tags. |
 | suggestions | `/suggest` with a form, For and Against buttons with one changeable vote per person, a discussion thread per suggestion, and `/suggestion status` for moderators with a DM to the author. |
 | starboard | Messages with enough star reactions from people other than the author are copied to the starboard channel, and the bot updates the star count on the copy. Private, NSFW and ignored channels are skipped. |
-
-## P1, required for launch
-
-| Module | Description |
-| --- | --- |
 | onboarding | Welcome message, rules acceptance with a button that grants the member role, a form that assigns roles (field of study, year, experience) and quarantine of new accounts. No email verification. Replaces MEE6 and Carl-bot welcome messages. |
 | roles | Self-role panels with buttons or select menus. Replaces Carl-bot reaction roles. |
 

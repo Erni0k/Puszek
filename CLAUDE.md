@@ -54,6 +54,8 @@ bot/
                     coalesce.py: merging bursts of message refreshes)
 tests/              pytest; cog tests in tests/cogs/, saved responses in tests/fixtures/
 backup/             backup container (SQLite copy, age encryption, rclone upload)
+docs/               documentation site (MkDocs, mkdocs.yml), one page per module in modules/
+tools/              mkdocs_hooks.py: generates command, setting and permission lists from the code
 docs/SPEC.md        module list and priorities
 docs/DEPLOYMENT.md  deployment, backups, updates, token rotation
 docs/MIGRATION.md   moving over from MEE6 and Carl-bot
@@ -68,6 +70,7 @@ uv run ruff check . && uv run ruff format --check .
 uv run pytest
 uv run bandit -c pyproject.toml -r bot
 uv run alembic upgrade heads    # apply migrations
+uv run --group docs python -m mkdocs build --strict  # build the documentation site
 uv run python -m bot.main       # run the bot
 ```
 
@@ -92,6 +95,8 @@ uv run python -m bot.main       # run the bot
    from it) and to the README permissions table. Restrict admin commands with role checks from
    `config.roles`.
 6. Use `bot.db` (async session factory) for database access; never build SQL from strings.
+7. Describe the module in `docs/modules/<name>.md` and add the page to `nav` in `mkdocs.yml`.
+   Commands and options appear on the commands page by themselves.
 
 Cogs are discovered automatically: any package or module in `bot/cogs/` not starting with
 `_` is loaded on startup.
@@ -142,8 +147,8 @@ exposes them.
 - **HTTP.** Use `await self.bot.web.get(url)` / `.post(...)`; never create your own
   `aiohttp` session. Only HTTPS to hosts in `http.allowed_domains` works (redirects are
   checked too); other URLs raise `DisallowedURLError`. Timeout is 10 s and bodies are
-  capped at `http.max_response_bytes`. Add new domains to `config.example.yaml` and the
-  README. Handle `HttpError`, `TimeoutError` and `aiohttp.ClientError`.
+  capped at `http.max_response_bytes`. Add new domains to `config.example.yaml` and
+  `docs/configuration.md`. Handle `HttpError`, `TimeoutError` and `aiohttp.ClientError`.
 - **Database.** Use `async with self.bot.db() as session:` with ORM queries. Core tables
   (`core_settings`, `core_module_state`) belong to the core; do not write to them
   directly, use `settings_store` and `modules`. A button that adds one row per user uses
