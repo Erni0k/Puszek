@@ -1,4 +1,10 @@
+---
+title: Member guide
+---
+
 # Member guide
+
+*[Wersja polska](member-guide-pl.md)*
 
 What you can do with Puszek without a staff role. Type `/` in a channel to see the commands.
 The board decides which modules are on, so your server may not have all of them.

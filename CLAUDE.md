@@ -5,6 +5,8 @@ Guidance for working in this repository. These rules apply to the whole repo.
 ## Project rules
 
 - Code, comments, README, documentation, commit messages and PR descriptions are in English.
+  The only exception is `docs/member-guide-pl.md`, the Polish version of `docs/member-guide.md`.
+  Change both together.
 - Commit messages are short and simple, e.g. `Add project skeleton`. No long descriptions.
 - Never add AI as an author or co-author anywhere: no `Co-Authored-By` trailers, no
   "Generated with" lines, no entries in metadata.
