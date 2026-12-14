@@ -289,9 +289,12 @@ class Automod(commands.Cog):
             ),
         )
 
-    def check_phishing(self, message: discord.Message) -> Violation | None:
+    def phishing_domains(self, text: str) -> list[str]:
         blocklist = self.phishing | set(self.options.blocked_domains)
-        found = det.blocked_domains(message_text(message), blocklist, self.options.allowed_domains)
+        return det.blocked_domains(text, blocklist, self.options.allowed_domains)
+
+    def check_phishing(self, message: discord.Message) -> Violation | None:
+        found = self.phishing_domains(message_text(message))
         if not found:
             return None
         return Violation(
@@ -325,10 +328,11 @@ class Automod(commands.Cog):
             self.invite_cache.clear()
         self.invite_cache[code] = (guild_id, expires)
 
-    async def check_invites(self, message: discord.Message) -> Violation | None:
+    async def foreign_invite(self, text: str) -> str | None:
+        """The first invite code in ``text`` that is not allowed here."""
         if not self.options.block_invites:
             return None
-        for code in det.extract_invites(message_text(message)):
+        for code in det.extract_invites(text):
             if code in self.options.allowed_invite_codes:
                 continue
             known, guild_id = await self.resolve_invite(code)
@@ -341,12 +345,28 @@ class Automod(commands.Cog):
                 allowed_guilds=self.options.allowed_invite_guilds,
                 allowed_codes=self.options.allowed_invite_codes,
             ):
-                return Violation(
-                    "Invite to another server",
-                    f"discord.gg/{code}",
-                    dm="Your message was deleted: invites to other servers are not allowed here.",
-                )
+                return code
         return None
+
+    async def check_invites(self, message: discord.Message) -> Violation | None:
+        code = await self.foreign_invite(message_text(message))
+        if code is None:
+            return None
+        return Violation(
+            "Invite to another server",
+            f"discord.gg/{code}",
+            dm="Your message was deleted: invites to other servers are not allowed here.",
+        )
+
+    async def ensure_postable(self, text: str) -> None:
+        """Raise :class:`UserFacingError` if the bot must not repost ``text`` for a member.
+        The bot's own messages are exempt from automod, so modules check before posting."""
+        if self.options.detect_secrets and secret_kinds(text):
+            raise UserFacingError("This looks like it contains a password, token or key.")
+        if self.phishing_domains(text):
+            raise UserFacingError("This contains a link to a blocked site.")
+        if await self.foreign_invite(text):
+            raise UserFacingError("Invites to other servers are not allowed here.")
 
     def check_bursts(self, message: discord.Message) -> Violation | None:
         """Rate, duplicate and cross-channel checks; needs the message tracked first."""

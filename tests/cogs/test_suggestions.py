@@ -9,6 +9,7 @@ import discord
 import pytest
 from sqlalchemy import func, select
 
+from bot.cogs.suggestions import cog as suggestions_cog
 from bot.cogs.suggestions.cog import Suggestions
 from bot.cogs.suggestions.logic import (
     VOTE_TEMPLATE,
@@ -58,6 +59,7 @@ def setup(db) -> SimpleNamespace:
     bot = SimpleNamespace(
         db=db,
         config=BotConfig(),
+        get_cog=lambda name: None,
         home_guild_id=GUILD_ID,
         modlog=SimpleNamespace(send=AsyncMock()),
         get_channel=channels.get,
@@ -233,6 +235,20 @@ async def test_failed_dm_is_reported(setup) -> None:
     suggestion = await add_suggestion(setup.db)
     setup.author.send.side_effect = discord.Forbidden(MagicMock(status=403), "closed DMs")
     assert await setup.cog.notify_author(suggestion) is False
+
+
+async def test_suggestion_text_is_checked_by_automod(setup, monkeypatch) -> None:
+    automod = SimpleNamespace(ensure_postable=AsyncMock(side_effect=UserFacingError("blocked")))
+    monkeypatch.setattr(suggestions_cog, "get_automod", lambda _bot: automod)
+    channel = MagicMock(spec=discord.TextChannel)
+    channel.permissions_for.return_value = discord.Permissions.all()
+    interaction = moderator_interaction()
+    interaction.user.guild.get_channel.return_value = channel
+    setup.bot.settings_store = SimpleNamespace(get=lambda key: CHANNEL_ID)
+    with pytest.raises(UserFacingError, match="blocked"):
+        await setup.cog.post_suggestion(interaction, "Free nitro", "discord.gg/abc")
+    assert "discord.gg/abc" in automod.ensure_postable.await_args.args[0]
+    channel.send.assert_not_called()
 
 
 async def test_failed_post_leaves_no_suggestion(setup) -> None:

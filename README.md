@@ -305,6 +305,9 @@ deleted but nobody is timed out).
 | Secret | Discord tokens, AWS keys, GitHub tokens, `login:password` / `password: ...` pairs, `user:pass@` in URLs | delete and DM asking to rotate it; the content is never logged |
 
 Edited messages are checked again for secrets, phishing links, invites, emoji and caps.
+Forwarded messages and polls are checked too, and so is the text of `/suggest`. A member with
+more than 5 deleted messages in 10 minutes gets a timeout (`spam_timeout_minutes`), even if
+the rule itself only deletes.
 
 **Links are never opened.** Only the domain of each link is compared with the lists.
 The phishing list is downloaded from `automod.phishing_list_url` (by default the public

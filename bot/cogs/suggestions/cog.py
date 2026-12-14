@@ -14,6 +14,7 @@ from discord import app_commands
 from discord.ext import commands
 from sqlalchemy import delete, select, update
 
+from bot.cogs.automod import get_automod
 from bot.cogs.suggestions.logic import (
     COMMENT_MAX,
     DETAILS_MAX,
@@ -192,6 +193,8 @@ class Suggestions(commands.Cog):
         member = _member(interaction)
         channel = self.suggestion_channel(member.guild)
         await interaction.response.defer(ephemeral=True)
+        if automod := get_automod(self.bot):
+            await automod.ensure_postable(f"{title}\n{details or ''}")
         async with self.bot.db() as session, session.begin():
             row = Suggestion(
                 guild_id=member.guild.id,
