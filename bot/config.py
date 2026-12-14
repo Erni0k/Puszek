@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
@@ -47,6 +48,9 @@ class Settings(BaseSettings):
     ticket_hash_salt: SecretStr | None = None
     # NVD API key for /cve: raises the lookup limit from 5 to 50 requests per 30 s.
     nvd_api_key: SecretStr | None = None
+    # Pinged every minute while the bot is connected to Discord (Healthchecks.io, Uptime
+    # Kuma push monitor or similar); the service alerts when the pings stop.
+    heartbeat_url: SecretStr | None = None
 
     @field_validator("discord_token")
     @classmethod
@@ -71,6 +75,17 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @field_validator("heartbeat_url")
+    @classmethod
+    def _https_heartbeat(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None or not value.get_secret_value().strip():
+            return None
+        url = value.get_secret_value().strip()
+        parts = urlsplit(url)
+        if parts.scheme != "https" or not parts.hostname or "@" in parts.netloc or parts.port:
+            raise ValueError("must be an https:// URL without credentials or a port")
+        return SecretStr(url)
+
     @field_validator("log_level", mode="before")
     @classmethod
     def _upper_log_level(cls, value: object) -> object:
@@ -78,10 +93,16 @@ class Settings(BaseSettings):
 
     def secret_values(self) -> list[str]:
         """Values that must never appear in logs or messages."""
-        optional = (self.ticket_hash_salt, self.nvd_api_key)
+        optional = (self.ticket_hash_salt, self.nvd_api_key, self.heartbeat_url)
         return [self.discord_token.get_secret_value()] + [
             secret.get_secret_value() for secret in optional if secret is not None
         ]
+
+    def heartbeat_hosts(self) -> list[str]:
+        """Host of ``heartbeat_url``, added to the HTTP allowlist."""
+        if self.heartbeat_url is None:
+            return []
+        return [urlsplit(self.heartbeat_url.get_secret_value()).hostname or ""]
 
 
 class _Strict(BaseModel):

@@ -57,6 +57,29 @@ def test_secret_values_include_optional_secrets(monkeypatch: pytest.MonkeyPatch)
     assert Settings(_env_file=None).secret_values() == ["test-token", "s" * 32, "nvd-key"]
 
 
+def test_heartbeat_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DISCORD_TOKEN", "test-token")
+    monkeypatch.setenv("GUILD_ID", "1")
+    assert Settings(_env_file=None).heartbeat_hosts() == []
+    url = "https://hc-ping.com/0f9a2c1e-1111-2222-3333-444455556666"
+    monkeypatch.setenv("HEARTBEAT_URL", f" {url} ")
+    settings = Settings(_env_file=None)
+    assert settings.heartbeat_hosts() == ["hc-ping.com"]
+    assert url in settings.secret_values()
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://hc-ping.com/x", "https://user:pw@hc-ping.com/x", "https://hc-ping.com:8443/x", "x"],
+)
+def test_heartbeat_url_rejected(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    monkeypatch.setenv("DISCORD_TOKEN", "test-token")
+    monkeypatch.setenv("GUILD_ID", "1")
+    monkeypatch.setenv("HEARTBEAT_URL", url)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
 def test_settings_reject_bad_log_level(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DISCORD_TOKEN", "x")
     monkeypatch.setenv("GUILD_ID", "1")

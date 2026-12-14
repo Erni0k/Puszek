@@ -73,7 +73,7 @@ class PuszekBot(commands.Bot):
         self.modlog = ModLog(self)
         self.cooldowns = Cooldowns(self)
         self.web = HttpClient(
-            config.http.allowed_domains,
+            [*config.http.allowed_domains, *settings.heartbeat_hosts()],
             config.http.max_response_bytes,
             user_agent=f"Puszek/{__version__}",
         )
