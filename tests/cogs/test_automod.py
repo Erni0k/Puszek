@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -64,6 +65,38 @@ def test_extract_domains() -> None:
     assert det.extract_domains(text) == {"sub.evil.com", "example.org", "steam-gift.ru"}
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[free nitro](https://evil.com)",
+        "(see https://evil.com)",
+        "**https://evil.com**",
+        "_https://evil.com_",
+        "~~https://evil.com~~",
+        "xhttps://evil.com/a",
+        "https://evil.com\\@good.example",
+        "https://good.example@evil.com/",
+        "https://evil%2ecom/",
+        "https://%65vil.com",
+        "https://evil.com:443/login",
+        "https://evil.com.",
+        "https://e\u200bvil.com",
+        "https://\uff45vil\u3002com",
+        "https://log_in.evil.com/",
+    ],
+)
+def test_blocked_domain_cannot_be_disguised(text: str) -> None:
+    (found,) = det.blocked_domains(text, {"evil.com"})
+    assert found.endswith("evil.com")
+
+
+def test_link_extraction_is_fast() -> None:
+    for text in ("https://" * 500, "https://a" + ".a" * 2000, "discord.com/" + "/." * 2000):
+        started = time.perf_counter()
+        det.has_link(text)
+        assert time.perf_counter() - started < 0.5
+
+
 def test_extract_domains_ignores_garbage() -> None:
     assert det.extract_domains("http://[::1 broken") == set()
     assert det.extract_domains("e.g. i.e. 3.14") == set()
@@ -88,6 +121,21 @@ def test_extract_invites() -> None:
     text = "join discord.gg/abc123 or https://discord.com/invite/XyZ-9 and discord.gg/abc123"
     assert det.extract_invites(text) == ["abc123", "XyZ-9"]
     assert det.extract_invites("discord.com/channels/1/2") == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "https://discord.gg/%61bc",
+        "https://discord.gg//abc",
+        "https://discord.com/./invite/abc",
+        "https://canary.discord.com/invite/abc",
+        "https://discord.com%2finvite%2fabc",
+        "https://discord.gg\\abc",
+    ],
+)
+def test_invites_cannot_be_disguised(text: str) -> None:
+    assert det.extract_invites(text) == ["abc"]
 
 
 def test_invite_allowed() -> None:
