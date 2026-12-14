@@ -17,13 +17,14 @@ from bot.cogs.tickets.logic import (
     TranscriptHeader,
     TranscriptMessage,
     format_transcript,
+    is_ticket_place,
     reporter_hash,
     thread_members,
     ticket_name,
     ticket_overwrites,
 )
 from bot.cogs.tickets.models import AnonymousReport, Ticket
-from bot.config import BotConfig, Settings
+from bot.config import BotConfig, Settings, TicketsConfig
 from bot.core.errors import UserFacingError
 from bot.db.base import Base, create_engine, create_session_factory
 
@@ -208,6 +209,23 @@ async def tickets(db) -> list[Ticket]:
 
 
 # --- logic -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("channel", "expected"),
+    [
+        ({"type": discord.ChannelType.private_thread, "parent_id": PARENT_ID}, True),
+        ({"type": discord.ChannelType.private_thread, "parent_id": 5}, False),
+        ({"type": discord.ChannelType.public_thread, "parent_id": PARENT_ID}, False),
+        ({"type": discord.ChannelType.text, "category_id": CATEGORY_ID}, True),
+        ({"type": discord.ChannelType.text, "category_id": None}, False),
+        ({}, False),
+    ],
+)
+def test_is_ticket_place(channel, expected) -> None:
+    cfg = TicketsConfig(parent_channel=PARENT_ID, category=CATEGORY_ID)
+    assert is_ticket_place(SimpleNamespace(**channel), cfg) is expected
+    assert not is_ticket_place(SimpleNamespace(type=discord.ChannelType.text), TicketsConfig())
 
 
 def test_ticket_name_has_no_user_name() -> None:

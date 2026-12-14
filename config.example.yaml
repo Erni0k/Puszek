@@ -67,7 +67,9 @@ cooldowns:
 logging:
   # Skip messages and member events of bot accounts (bot additions are still logged)
   ignore_bots: true
-  # Channel or category IDs whose messages are not logged (threads inside are skipped too)
+  # Channel or category IDs whose messages are not logged (threads inside are skipped too).
+  # Moderators can read the message log, so list channels only the board may see here.
+  # Tickets are always skipped.
   ignored_channels: []
   # Stored log events older than this are deleted
   retention_days: 90

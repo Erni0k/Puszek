@@ -11,7 +11,7 @@ from bot.cogs.automod import cog as automod_cog
 from bot.cogs.automod import detectors as det
 from bot.cogs.automod.cog import Automod, channel_scope_ids, in_channels
 from bot.cogs.automod.native import RULE_PREFIX, desired_rules, sync_rules
-from bot.config import BotConfig, NativeAutomodConfig
+from bot.config import BotConfig, NativeAutomodConfig, TicketsConfig
 from bot.core.errors import UserFacingError
 from bot.db.base import Base, create_engine, create_session_factory
 
@@ -420,6 +420,16 @@ async def test_secret_is_deleted_and_explained_without_logging_content(setup) ->
     assert logged["title"] == "Automod: Secret in message"
     assert token not in repr(logged["fields"])
     setup.service.timeout.assert_not_awaited()
+
+
+@pytest.mark.parametrize("ticket", [True, False])
+async def test_ticket_content_stays_out_of_the_mod_log(setup, ticket) -> None:
+    tickets = {"category": CATEGORY if ticket else 1}
+    setup.bot.config = setup.bot.config.model_copy(update={"tickets": TicketsConfig(**tickets)})
+    text = "PLEASE HELP ME I WAS HARASSED BY SOMEONE"
+    await setup.cog.handle(make_message(setup.member, setup.channels[0], text))
+    logged = repr(setup.bot.modlog.send.await_args.kwargs["fields"])
+    assert (text in logged) is not ticket
 
 
 async def test_secret_check_runs_on_edits(setup) -> None:

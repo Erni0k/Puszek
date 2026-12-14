@@ -24,6 +24,7 @@ from bot.cogs.automod import detectors as det
 from bot.cogs.automod.models import PhishingDomain
 from bot.cogs.automod.native import SyncResult, desired_rules, sync_rules
 from bot.cogs.moderation import get_moderation
+from bot.cogs.tickets.logic import is_ticket_place
 from bot.core.cooldowns import CooldownBucket
 from bot.core.errors import UserFacingError, report_error
 from bot.core.http import HttpError
@@ -480,7 +481,8 @@ class Automod(commands.Cog):
             ("Detail", violation.detail, False),
             ("Action", outcome, False),
         ]
-        if violation.show_content and message.content:
+        private = is_ticket_place(message.channel, self.bot.config.tickets)
+        if violation.show_content and message.content and not private:
             fields.append(("Message", truncate(message.content, EXCERPT_LIMIT), False))
         await self.bot.modlog.send(
             LogChannel.MOD,

@@ -8,10 +8,14 @@ import hmac
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, tzinfo
+from typing import TYPE_CHECKING, Any
 
 import discord
 
 from bot.utils.secrets import redact_secrets
+
+if TYPE_CHECKING:
+    from bot.config import TicketsConfig
 
 PANEL_PREFIX = "puszek:tickets:open:"
 ANONYMOUS_CUSTOM_ID = "puszek:tickets:anonymous"
@@ -49,6 +53,14 @@ def ticket_name(ticket_id: int, category: TicketCategory) -> str:
 
 def ticket_title(ticket_id: int, category: TicketCategory) -> str:
     return f"Ticket #{ticket_id}: {category.label}"
+
+
+def is_ticket_place(channel: Any, cfg: TicketsConfig) -> bool:
+    """Whether ``channel`` is a ticket thread or channel. Only the author and the board see
+    those, so other modules must not copy their content to channels of other staff."""
+    if getattr(channel, "type", None) is discord.ChannelType.private_thread:
+        return channel.parent_id == cfg.parent_channel
+    return cfg.category is not None and getattr(channel, "category_id", None) == cfg.category
 
 
 # --- access ------------------------------------------------------------------------------

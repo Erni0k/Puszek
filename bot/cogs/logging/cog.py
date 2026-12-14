@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from bot.cogs.logging import formatting as fmt
 from bot.cogs.logging.formatting import LogEntry
 from bot.cogs.logging.models import LogEvent
+from bot.cogs.tickets.logic import is_ticket_place
 from bot.core.errors import report_error
 
 if TYPE_CHECKING:
@@ -88,6 +89,8 @@ class Logging(commands.Cog):
         return self.bot.modules.is_enabled_for(self)
 
     def ignored_message(self, message: discord.Message) -> bool:
+        if is_ticket_place(message.channel, self.bot.config.tickets):
+            return True
         return fmt.is_ignored_message(
             message,
             ignore_bots=self.options.ignore_bots,
@@ -190,7 +193,9 @@ class Logging(commands.Cog):
         channel = guild.get_channel_or_thread(payload.channel_id) or discord.Object(
             payload.channel_id
         )
-        if fmt.is_ignored_channel(channel, self.options.ignored_channels):
+        if fmt.is_ignored_channel(channel, self.options.ignored_channels) or is_ticket_place(
+            channel, self.bot.config.tickets
+        ):
             return
         messages = [m for m in payload.cached_messages if not self.ignored_message(m)]
         entry = fmt.bulk_delete_entry(
