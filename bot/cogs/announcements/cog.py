@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import discord
@@ -44,6 +46,7 @@ from bot.core.errors import (
 )
 from bot.core.modlog import LogChannel
 from bot.core.permissions import StaffLevel, require_staff, staff_level
+from bot.utils.coalesce import Coalescer
 from bot.utils.embeds import Colour, Trusted, escape_user_text, info_embed, success_embed
 from bot.utils.time import (
     DateTimeError,
@@ -247,6 +250,9 @@ class Announcements(commands.Cog):
     def __init__(self, bot: PuszekBot, clock: Clock = _utcnow) -> None:
         self.bot = bot
         self.clock = clock
+        self.refreshes = Coalescer()
+        # Keeps a late vote refresh from overwriting the results of a poll
+        self.poll_edits = asyncio.Lock()
 
     async def cog_load(self) -> None:
         self.bot.add_dynamic_items(PollButton)
@@ -498,7 +504,7 @@ class Announcements(commands.Cog):
             raise UserFacingError("This poll is out of date.")
         text = await self.record_vote(poll, member.id, option)
         await interaction.response.send_message(embed=success_embed("Vote", text), ephemeral=True)
-        await self.refresh_open_poll(poll, options)
+        await self.refreshes.run(poll.id, partial(self.refresh_open_poll, poll.id))
 
     async def record_vote(self, poll: Poll, user_id: int, option: int) -> str:
         """Store the click. Returns the reply text."""
@@ -537,23 +543,28 @@ class Announcements(commands.Cog):
             return None
         return channel.get_partial_message(poll.message_id)
 
-    async def refresh_open_poll(self, poll: Poll, options: list[str]) -> None:
-        message = self.poll_message(poll)
-        if message is None:
-            return
-        total = await self.vote_count(poll.id)
-        try:
-            await message.edit(
-                embed=open_poll_embed(
-                    poll.question,
-                    options,
-                    anonymous=poll.anonymous,
-                    ends_at=poll.ends_at,
-                    total=total,
+    async def refresh_open_poll(self, poll_id: int) -> None:
+        async with self.poll_edits:
+            async with self.bot.db() as session:
+                poll = await session.get(Poll, poll_id)
+            if poll is None or poll.closed:
+                return  # closed since the vote: the results must stay
+            message = self.poll_message(poll)
+            if message is None:
+                return
+            total = await self.vote_count(poll.id)
+            try:
+                await message.edit(
+                    embed=open_poll_embed(
+                        poll.question,
+                        load_options(poll.options),
+                        anonymous=poll.anonymous,
+                        ends_at=poll.ends_at,
+                        total=total,
+                    )
                 )
-            )
-        except discord.HTTPException as exc:
-            log.info("Could not update poll %s: HTTP %s", poll.id, exc.status)
+            except discord.HTTPException as exc:
+                log.info("Could not update poll %s: HTTP %s", poll.id, exc.status)
 
     async def close_poll(self, poll_id: int) -> list[int] | None:
         """Count the votes, store the results and show them. Returns the counts, or
@@ -583,17 +594,18 @@ class Announcements(commands.Cog):
         message = self.poll_message(poll)
         if message is not None:
             try:
-                await message.edit(
-                    embed=results_embed(
-                        poll.question,
-                        options,
-                        counts,
-                        anonymous=poll.anonymous,
-                        closed_at=now,
-                        voters=voters,
-                    ),
-                    view=build_poll_view(poll.id, options, disabled=True),
-                )
+                async with self.poll_edits:
+                    await message.edit(
+                        embed=results_embed(
+                            poll.question,
+                            options,
+                            counts,
+                            anonymous=poll.anonymous,
+                            closed_at=now,
+                            voters=voters,
+                        ),
+                        view=build_poll_view(poll.id, options, disabled=True),
+                    )
             except discord.HTTPException as exc:
                 log.info("Could not show the results of poll %s: HTTP %s", poll.id, exc.status)
         return counts

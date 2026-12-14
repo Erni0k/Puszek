@@ -391,3 +391,12 @@ async def test_anonymous_poll_deletes_votes_on_close(setup) -> None:
     embed = setup.partial.edit.await_args.kwargs["embed"]
     assert all("<@" not in str(field.value) for field in embed.fields)
     assert await setup.cog.close_poll(poll.id) is None
+
+
+async def test_late_refresh_does_not_replace_the_results(setup) -> None:
+    poll = await make_poll(setup)
+    await setup.cog.refresh_open_poll(poll.id)
+    assert setup.partial.edit.await_count == 1
+    await setup.cog.close_poll(poll.id)
+    await setup.cog.refresh_open_poll(poll.id)  # a vote from just before the end
+    assert setup.partial.edit.await_count == 2

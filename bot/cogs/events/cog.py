@@ -8,6 +8,7 @@ import logging
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import discord
@@ -39,6 +40,7 @@ from bot.cogs.events.models import ClubEvent, EventAttendance, EventSignup, Even
 from bot.cogs.events.views import CHECKIN, SIGNUP, EventButton, build_event_view
 from bot.core.errors import UserFacingError, report_error
 from bot.core.permissions import StaffLevel, require_staff
+from bot.utils.coalesce import Coalescer
 from bot.utils.embeds import Trusted, info_embed, success_embed
 from bot.utils.time import DateTimeError, as_utc, discord_timestamp, parse_local_datetime
 
@@ -91,6 +93,7 @@ class Events(commands.Cog):
     def __init__(self, bot: PuszekBot, clock: Clock = _utcnow) -> None:
         self.bot = bot
         self.clock = clock
+        self.refreshes = Coalescer()
 
     async def cog_load(self) -> None:
         self.bot.add_dynamic_items(EventButton)
@@ -160,6 +163,9 @@ class Events(commands.Cog):
             )
         except discord.HTTPException as exc:
             log.info("Could not refresh event %s: HTTP %s", event.id, exc.status)
+
+    async def refresh_signups(self, event_id: int) -> None:
+        await self.refresh_message(await self.load_event(event_id))
 
     async def store(self, event_id: int, **values: Any) -> None:
         async with self.bot.db() as session, session.begin():
@@ -428,7 +434,7 @@ class Events(commands.Cog):
             raise UserFacingError("This event is no longer active.")
         await interaction.response.send_message(embed=success_embed("Done", text), ephemeral=True)
         if action == SIGNUP:
-            await self.refresh_message(await self.load_event(event_id))
+            await self.refreshes.run(event_id, partial(self.refresh_signups, event_id))
 
     async def toggle_signup(self, event: ClubEvent, user_id: int) -> str:
         """Sign up, or withdraw if already signed up. Returns the reply text."""
