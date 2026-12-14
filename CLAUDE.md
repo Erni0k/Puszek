@@ -49,12 +49,14 @@ bot/
   db/migrations/    Alembic environment; all revisions in versions/
   tools/            command-line tools: invite (invite link), bootstrap (log channels, roles)
   utils/            shared helpers (embeds.py: house-style embeds with escaping;
-                    secrets.py: secret detection and redaction)
+                    secrets.py: secret detection and redaction;
+                    coalesce.py: merging bursts of message refreshes)
 tests/              pytest; cog tests in tests/cogs/, saved responses in tests/fixtures/
 backup/             backup container (SQLite copy, age encryption, rclone upload)
 docs/SPEC.md        module list and priorities
 docs/DEPLOYMENT.md  deployment, backups, updates, token rotation
 docs/MIGRATION.md   moving over from MEE6 and Carl-bot
+docs/SECURITY-REVIEW.md  security findings, accepted risks, pentest checklist
 ```
 
 ## Commands
@@ -117,8 +119,9 @@ exposes them.
   (`cooldowns.command_*`). Add `@user_cooldown(rate, per)` for expensive commands. Every
   `discord.ui.View` must subclass `CooldownView` (per-user button limit, module state
   check and the global error handler); call `super().interaction_check()` if you
-  override it. Every `discord.ui.Modal` subclasses `ModuleModal` (home guild and module
-  state checks, global error handler) on the same terms.
+  override it. Every `discord.ui.Modal` subclasses `ModuleModal` (the same checks and
+  error handler) on the same terms. Autocomplete has its own limit and is off for users who
+  may not run the command.
 - **Module state.** Commands of a disabled module are blocked by the tree. Event
   listeners are not: start each listener with
   `if not self.bot.modules.is_enabled_for(self): return`.
@@ -139,7 +142,8 @@ exposes them.
   README. Handle `HttpError`, `TimeoutError` and `aiohttp.ClientError`.
 - **Database.** Use `async with self.bot.db() as session:` with ORM queries. Core tables
   (`core_settings`, `core_module_state`) belong to the core; do not write to them
-  directly, use `settings_store` and `modules`.
+  directly, use `settings_store` and `modules`. A button that adds one row per user uses
+  `click_transaction(self.bot.db)` from `bot.db.base`, which answers double clicks.
 
 ## Security notes
 
@@ -149,3 +153,9 @@ exposes them.
 - Never log the token or print `Settings`; validation errors are reported without input
   values.
 - Treat all user input (message content, URLs, feed data) as untrusted.
+- Before the bot posts text written by a member outside an embed-only staff channel, run
+  `get_automod(bot).ensure_postable(text)`: automod skips the bot's own messages.
+- Do not copy ticket content to other channels; check `is_ticket_place` from
+  `bot.cogs.tickets.logic`.
+- `tests/test_security.py` checks these rules. A new command that any member may use must be
+  added to `PUBLIC_COMMANDS` there.

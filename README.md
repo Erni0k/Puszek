@@ -165,7 +165,8 @@ All moderation commands need the **moderator** staff level and reply only to the
 warnings, timeouts, kicks and bans, is sent to the member by DM together with
 `moderation.appeal_message` (by default: appeal through a ticket). A reason is required.
 The usual role hierarchy applies: nobody can act on themselves, the bot, the server owner
-or a member whose highest role is not below their own (and the bot's).
+or a member whose highest role is not below their own (and the bot's). This also covers
+`/note`, `/unban` and `/case edit`, so nobody can change a case about themselves.
 
 | Command | What it does |
 | --- | --- |
@@ -180,7 +181,7 @@ or a member whose highest role is not below their own (and the bot's).
 | `/case edit number reason` | Change a case's reason (logged with the old reason) |
 | `/history user` | The user's latest 20 cases, totals and recent warnings |
 | `/note user text` | Staff-only note, stored as a case; never sent to the user |
-| `/purge amount [user] [bots] [links] [attachments]` | Delete up to 100 recent messages in this channel, optionally only matching ones (pinned and older than 14 days are kept) |
+| `/purge amount [user] [bots] [links] [attachments]` | Delete up to 100 recent messages in this channel, optionally only matching ones (pinned and older than 14 days are kept). Refused in log channels and the ticket archive. |
 | `/slowmode seconds [channel]` | Set slowmode (0 turns it off, at most 6 hours) |
 | `/lock reason [channel]` / `/unlock reason [channel]` | Stop `@everyone` and the member role from writing in a channel, then restore its previous permissions |
 | `/lockdown reason` / `/unlockdown reason` | Lock every channel `@everyone` or the member role can see, then restore the exact previous permissions |
@@ -359,7 +360,7 @@ Alerts go to `channels.alerts` (or `channels.mod_log` when it is not set) and pi
 Make the board role mentionable (Server Settings -> Roles), since the bot does not get the
 Mention Everyone permission.
 
-- **Join spikes.** `thresholds.raid_join_count` (10) joins within
+- **Join spikes.** Joins of `thresholds.raid_join_count` (10) different accounts within
   `thresholds.raid_join_window_seconds` (60 s) start a server lockdown through the
   moderation module (the same as `/lockdown`, so `/unlockdown` ends it) and alert the
   board with the latest joins. The alert is not repeated for 10 minutes. Set
@@ -369,9 +370,9 @@ Mention Everyone permission.
   `antiraid.nuke_window_seconds` (60 s) removes every role the bot can remove from that
   person and alerts the board (managed roles and roles above the bot's must be removed by
   hand; for a bot, kick it). The server owner, Puszek and `antiraid.trusted_ids` (users and
-  bots, only editable in `config.yaml`) are never limited. Actions taken through Puszek's
-  own commands appear in the audit log as Puszek and are limited by command cooldowns
-  instead.
+  bots, only editable in `config.yaml`) are never limited. Bans and
+  kicks made with Puszek's commands count for the staff member who ran them, and an
+  automatic kick or ban after `/warn` counts for the person who gave the warning.
 - **Security alerts** when someone adds a bot, creates a webhook, creates a role with
   Administrator, adds Administrator to a role or gives a member a role with Administrator.
 - **Backups.** Every day at `antiraid.backup_hour_utc` (03:00 UTC) the bot saves channels,
@@ -381,7 +382,7 @@ Mention Everyone permission.
 
 | Command | Level | What it does |
 | --- | --- | --- |
-| `/backup create` | admin | Save a backup now |
+| `/backup create` | admin | Save a backup now (at most 2 per hour and person) |
 | `/backup list` | admin | List saved backups |
 | `/backup restore name` | server owner | Preview the changes, then restore after pressing **Restore** |
 
@@ -645,7 +646,7 @@ docker compose logs -f puszek
 
 `docker compose` pulls the image from GHCR (amd64 and arm64); `docker compose build`
 builds it from the checkout. The container runs as a non-root user (UID 10001) with a
-read-only filesystem; only `./data` (the SQLite database) is writable. On Linux, make
+read-only filesystem, no capabilities and at most 512 MB of memory; only `./data` (the SQLite database) is writable. On Linux, make
 `data/` writable for that user: `sudo chown 10001:10001 data`. No ports are exposed.
 Migrations run on container start.
 
@@ -673,3 +674,5 @@ See [CLAUDE.md](CLAUDE.md) for project rules and how to add a new module (cog).
 ## Security
 
 See [SECURITY.md](SECURITY.md) for how to report vulnerabilities.
+[docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md) lists the findings of the last security
+review, the accepted risks and a pentest checklist for club members.
