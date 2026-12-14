@@ -28,7 +28,7 @@ class System(commands.Cog):
 
     async def cog_load(self) -> None:
         if self.bot.settings.heartbeat_url is not None:
-            self.heartbeat_task.start()
+            self.heartbeat_task.start(self.bot.settings.heartbeat_url.get_secret_value())
 
     async def cog_unload(self) -> None:
         self.heartbeat_task.cancel()
@@ -44,12 +44,12 @@ class System(commands.Cog):
         return self.bot.is_ready() and not self.bot.is_closed() and self.latency_ms() is not None
 
     @tasks.loop(seconds=HEARTBEAT_SECONDS)
-    async def heartbeat_task(self) -> None:
+    async def heartbeat_task(self, url: str) -> None:
         # Skipping pings while offline is what makes the monitoring service alert.
-        if not self.is_online() or self.bot.settings.heartbeat_url is None:
+        if not self.is_online():
             return
         try:
-            response = await self.bot.web.get(self.bot.settings.heartbeat_url.get_secret_value())
+            response = await self.bot.web.get(url)
         except (HttpError, TimeoutError, aiohttp.ClientError) as exc:
             log.warning("Heartbeat ping failed: %s", type(exc).__name__)
             return
