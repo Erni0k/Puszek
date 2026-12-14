@@ -22,12 +22,14 @@ from bot.cogs.events.logic import (
     custom_id,
     due_reminder,
     event_embed,
+    list_line,
     next_occurrence,
     parse_custom_id,
     phase,
     reminder_flags,
     reminders_passed,
     validate_times,
+    where_text,
 )
 from bot.cogs.events.models import ClubEvent, EventAttendance, EventSignup, EventStatus
 from bot.cogs.events.views import CHECKIN, SIGNUP, EventButton, build_event_view
@@ -514,6 +516,12 @@ async def test_export_requires_admin(setup) -> None:
         await check(interaction)
     (create_check,) = Events.create.checks
     assert await create_check(interaction)
+
+
+def test_event_text_cannot_mention() -> None:
+    event = ClubEvent(id=1, title="<@&5> @everyone **x**", location="<#6> @here", start_at=START)
+    for text in (list_line(event), where_text(event)):
+        assert not any(raw in text for raw in ("<@", "<#", "@everyone", "@here", "**x"))
 
 
 def test_create_events_permission_is_enough() -> None:

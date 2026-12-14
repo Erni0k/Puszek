@@ -15,7 +15,7 @@ import discord
 
 from bot.cogs.events.models import EventStatus
 from bot.core.errors import UserFacingError
-from bot.utils.embeds import Colour, Trusted, make_embed
+from bot.utils.embeds import Colour, Trusted, escape_user_text, make_embed
 from bot.utils.time import add_local_days, as_utc, discord_timestamp, format_local
 
 if TYPE_CHECKING:
@@ -152,7 +152,7 @@ def where_text(event: ClubEvent) -> str:
     """Escaped location or a channel mention (bot-built)."""
     if event.voice_channel_id is not None:
         return f"<#{event.voice_channel_id}>"
-    return discord.utils.escape_markdown(event.location or "-").replace("@", "@​")
+    return escape_user_text(event.location or "-")
 
 
 def scheduled_event_url(guild_id: int, scheduled_event_id: int | None) -> str | None:
@@ -233,7 +233,7 @@ def cancelled_embed(event: ClubEvent) -> discord.Embed:
 
 def list_line(event: ClubEvent) -> str:
     """One line of ``/event list`` (bot-built, title escaped)."""
-    title = discord.utils.escape_markdown(event.title).replace("@", "@​")
+    title = escape_user_text(event.title)
     repeat = " (weekly)" if event.weekly else ""
     return (
         f"`#{event.id}` **{title}**{repeat} - {discord_timestamp(event.start_at, 'f')}, "

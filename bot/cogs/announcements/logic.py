@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 import discord
 
 from bot.core.errors import UserFacingError
-from bot.utils.embeds import FIELD_VALUE_LIMIT, Colour, Trusted, make_embed
+from bot.utils.embeds import FIELD_VALUE_LIMIT, Colour, Trusted, escape_user_text, make_embed
 from bot.utils.time import as_utc, discord_timestamp
 
 MIN_SCHEDULE_AHEAD = timedelta(minutes=1)
@@ -153,14 +153,10 @@ def load_options(stored: str) -> list[str]:
     return [str(item) for item in value] if isinstance(value, list) else []
 
 
-def _escape(text: str) -> str:
-    return discord.utils.escape_markdown(text).replace("@", "@​").replace("<", "<​")
-
-
 def open_poll_embed(
     question: str, options: Sequence[str], *, anonymous: bool, ends_at: datetime, total: int
 ) -> discord.Embed:
-    lines = [f"{NUMBER_EMOJI[i]} {_escape(option)}" for i, option in enumerate(options)]
+    lines = [f"{NUMBER_EMOJI[i]} {escape_user_text(option)}" for i, option in enumerate(options)]
     closes_in = discord_timestamp(ends_at, "R")
     privacy = "Anonymous: nobody sees who voted." if anonymous else "Voters are shown at the end."
     return make_embed(
@@ -202,7 +198,7 @@ def results_embed(
     for index, option in enumerate(options):
         mark = " 🏆" if index in top else ""
         lines.append(
-            f"{NUMBER_EMOJI[index]} **{_escape(option)}**{mark}\n"
+            f"{NUMBER_EMOJI[index]} **{escape_user_text(option)}**{mark}\n"
             f"`{bar(counts[index], total)}` {counts[index]} ({percent(counts[index], total)}%)"
         )
     fields: list[tuple[object, object, bool]] = [("Total votes", str(total), True)]

@@ -44,7 +44,7 @@ from bot.core.errors import (
 )
 from bot.core.modlog import LogChannel
 from bot.core.permissions import StaffLevel, require_staff, staff_level
-from bot.utils.embeds import Colour, Trusted, info_embed, success_embed
+from bot.utils.embeds import Colour, Trusted, escape_user_text, info_embed, success_embed
 from bot.utils.time import (
     DateTimeError,
     as_utc,
@@ -376,7 +376,7 @@ class Announcements(commands.Cog):
             ).all()
         lines = []
         for row in rows:
-            title = discord.utils.escape_markdown(row.title or row.content[:60]).replace("@", "@​")
+            title = escape_user_text(row.title or row.content[:60])
             lines.append(
                 f"`#{row.id}` {discord_timestamp(row.send_at, 'f')} in <#{row.channel_id}>: {title}"
             )
