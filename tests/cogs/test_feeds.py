@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ from bot.cogs.feeds.parsing import (
     CveDetails,
     FeedEntry,
     KevEntry,
+    clean_text,
     keyword_matches,
     match_subscriptions,
     normalize_cve_id,
@@ -596,3 +598,9 @@ def test_kev_entry_search_text_covers_vendor_and_product() -> None:
         ransomware="",
     )
     assert keyword_matches("connect secure", item.search_text())
+
+
+def test_clean_text_is_fast_on_hostile_input() -> None:
+    started = time.perf_counter()
+    assert clean_text("<" * 500_000 + "<b>x</b>", 10)
+    assert time.perf_counter() - started < 1
