@@ -62,7 +62,7 @@ class Violation:
     timeout_minutes: int | None = None
     # Other messages of the burst to delete, as (channel ID, message ID).
     burst: tuple[tuple[int, int], ...] = ()
-    # Text for a DM to the author, if any.
+    # For a DM to the author, if any: why the message was deleted.
     dm: str | None = None
     # Whether the message content may appear in the mod log.
     show_content: bool = True
@@ -101,13 +101,12 @@ def message_attachments(message: discord.Message) -> list[discord.Attachment]:
     return [*message.attachments, *forwarded]
 
 
-def secret_dm(kinds: list[str], channel_name: str) -> str:
+def secret_dm(kinds: list[str]) -> str:
     labels = ", ".join(KIND_LABELS.get(kind, kind) for kind in kinds)
     return (
-        f"Your message in #{channel_name} was deleted because it looked like it contained "
-        f"{labels}. The content was not logged, but anyone could have seen it before it "
-        "was removed: treat it as leaked and revoke or rotate it now (reset the token or "
-        "key, change the password)."
+        f"it looked like it contained {labels}. The content was not logged, but anyone could "
+        "have seen it before it was removed: treat it as leaked and revoke or rotate it now "
+        "(reset the token or key, change the password)."
     )
 
 
@@ -257,18 +256,14 @@ class Automod(commands.Cog):
             return True
         return in_channels(message.channel, self.options.exempt_channels)
 
-    def check_secrets(self, message: discord.Message) -> Violation | None:
+    def check_secrets(self, text: str) -> Violation | None:
         if not self.options.detect_secrets:
             return None
-        kinds = secret_kinds(message_text(message))
+        kinds = secret_kinds(text)
         if not kinds:
             return None
-        name = getattr(message.channel, "name", "a channel")
         return Violation(
-            "Secret in message",
-            ", ".join(kinds),
-            dm=secret_dm(kinds, name),
-            show_content=False,
+            "Secret in message", ", ".join(kinds), dm=secret_dm(kinds), show_content=False
         )
 
     def check_attachments(self, message: discord.Message) -> Violation | None:
@@ -283,18 +278,15 @@ class Automod(commands.Cog):
             "Dangerous attachment",
             ", ".join(blocked),
             dm=(
-                "Your message was deleted because it had an attachment type that is not "
-                f"allowed here ({', '.join(blocked)[:200]}). Share code as text or a link "
-                "to a repository instead."
+                "it had an attachment type that is not allowed here "
+                f"({', '.join(blocked)[:200]}). Share code as text or a link to a repository "
+                "instead."
             ),
         )
 
-    def phishing_domains(self, text: str) -> list[str]:
+    def check_phishing(self, text: str) -> Violation | None:
         blocklist = self.phishing | set(self.options.blocked_domains)
-        return det.blocked_domains(text, blocklist, self.options.allowed_domains)
-
-    def check_phishing(self, message: discord.Message) -> Violation | None:
-        found = self.phishing_domains(message_text(message))
+        found = det.blocked_domains(text, blocklist, self.options.allowed_domains)
         if not found:
             return None
         return Violation(
@@ -328,8 +320,7 @@ class Automod(commands.Cog):
             self.invite_cache.clear()
         self.invite_cache[code] = (guild_id, expires)
 
-    async def foreign_invite(self, text: str) -> str | None:
-        """The first invite code in ``text`` that is not allowed here."""
+    async def check_invites(self, text: str) -> Violation | None:
         if not self.options.block_invites:
             return None
         for code in det.extract_invites(text):
@@ -345,34 +336,26 @@ class Automod(commands.Cog):
                 allowed_guilds=self.options.allowed_invite_guilds,
                 allowed_codes=self.options.allowed_invite_codes,
             ):
-                return code
+                return Violation(
+                    "Invite to another server",
+                    f"discord.gg/{code}",
+                    dm="invites to other servers are not allowed here.",
+                )
         return None
-
-    async def check_invites(self, message: discord.Message) -> Violation | None:
-        code = await self.foreign_invite(message_text(message))
-        if code is None:
-            return None
-        return Violation(
-            "Invite to another server",
-            f"discord.gg/{code}",
-            dm="Your message was deleted: invites to other servers are not allowed here.",
-        )
 
     async def ensure_postable(self, text: str) -> None:
         """Raise :class:`UserFacingError` if the bot must not repost ``text`` for a member.
         The bot's own messages are exempt from automod, so modules check before posting."""
-        if self.options.detect_secrets and secret_kinds(text):
-            raise UserFacingError("This looks like it contains a password, token or key.")
-        if self.phishing_domains(text):
-            raise UserFacingError("This contains a link to a blocked site.")
-        if await self.foreign_invite(text):
-            raise UserFacingError("Invites to other servers are not allowed here.")
+        violation = (
+            self.check_secrets(text) or self.check_phishing(text) or await self.check_invites(text)
+        )
+        if violation:
+            raise UserFacingError(f"This cannot be posted: {violation.rule.lower()}.")
 
-    def check_bursts(self, message: discord.Message) -> Violation | None:
+    def check_bursts(self, user: int, text: str) -> Violation | None:
         """Rate, duplicate and cross-channel checks; needs the message tracked first."""
-        user = message.author.id
         opts = self.options
-        if det.has_link(message_text(message)):
+        if det.has_link(text):
             verdict = self.tracker.check_cross_channel(
                 user,
                 channels=opts.compromised_channel_count,
@@ -413,9 +396,8 @@ class Automod(commands.Cog):
             )
         return len(strikes)
 
-    def check_formatting(self, message: discord.Message) -> Violation | None:
+    def check_formatting(self, user: int, text: str) -> Violation | None:
         opts = self.options
-        text = message_text(message)
         emoji = det.count_emoji(text)
         if emoji > opts.max_emoji:
             detail = f"{emoji} emoji"
@@ -423,32 +405,31 @@ class Automod(commands.Cog):
             detail = "too many capital letters"
         else:
             return None
-        strikes = self.add_strike(message.author.id)
+        strikes = self.add_strike(user)
         timeout = opts.spam_timeout_minutes if strikes >= opts.strikes_before_timeout else None
         return Violation(
             "Emoji or caps spam",
             f"{detail} (strike {strikes})",
             timeout_minutes=timeout,
-            dm=None if timeout else f"Your message was deleted: {detail}.",
+            dm=None if timeout else f"{detail}.",
         )
 
     async def evaluate(self, message: discord.Message, *, edited: bool = False) -> Violation | None:
         """Run every check in order of severity; the first hit wins."""
-        if violation := self.check_secrets(message):
+        user, text = message.author.id, message_text(message)
+        if violation := self.check_secrets(text):
             return violation
         if not edited and (violation := self.check_attachments(message)):
             return violation
-        if violation := self.check_phishing(message):
+        if violation := self.check_phishing(text):
             return violation
-        if violation := await self.check_invites(message):
+        if violation := await self.check_invites(text):
             return violation
         if not edited:
-            self.tracker.add(
-                message.author.id, message.id, message.channel.id, message_text(message)
-            )
-            if violation := self.check_bursts(message):
+            self.tracker.add(user, message.id, message.channel.id, text)
+            if violation := self.check_bursts(user, text):
                 return violation
-        return self.check_formatting(message)
+        return self.check_formatting(user, text)
 
     # --- actions -------------------------------------------------------------------------
 
@@ -507,8 +488,9 @@ class Automod(commands.Cog):
         if violation.timeout_minutes:
             outcome = await self.timeout(member, violation)
         if violation.dm:
+            name = getattr(message.channel, "name", "a channel")
             try:
-                await member.send(violation.dm)
+                await member.send(f"Your message in #{name} was deleted: {violation.dm}")
             except discord.HTTPException:
                 log.debug("Could not DM %s about an automod action", member.id)
         fields: list[Field] = [
@@ -538,7 +520,10 @@ class Automod(commands.Cog):
         if violation.timeout_minutes is None and self.deletions.hit(message.author.id):
             violation = replace(
                 violation,
-                detail=f"{violation.detail} (more than {MAX_DELETIONS} deletions in a row)",
+                detail=(
+                    f"{violation.detail} (more than {MAX_DELETIONS} deletions "
+                    f"in {STRIKE_WINDOW_SECONDS // 60} minutes)"
+                ),
                 timeout_minutes=self.options.spam_timeout_minutes,
             )
         await self.act(message, violation)

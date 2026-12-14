@@ -466,9 +466,9 @@ async def test_forwards_and_polls_are_checked(setup) -> None:
     poll.poll = SimpleNamespace(
         question="Nitro?", answers=[SimpleNamespace(text="yes"), SimpleNamespace(text="evil.com/x")]
     )
-    assert setup.cog.check_phishing(forward).rule == "Phishing link"
+    assert (await setup.cog.evaluate(forward, edited=True)).rule == "Phishing link"
     assert setup.cog.check_attachments(forward).detail == "a.exe"
-    assert setup.cog.check_phishing(poll).rule == "Phishing link"
+    assert (await setup.cog.evaluate(poll, edited=True)).rule == "Phishing link"
 
 
 async def test_spam_burst_deletes_all_and_times_out_once(setup) -> None:
@@ -556,8 +556,12 @@ async def test_member_text_reposted_by_the_bot_is_checked(setup) -> None:
     setup.bot.fetch_invite = AsyncMock(
         return_value=SimpleNamespace(guild=SimpleNamespace(id=OTHER_GUILD))
     )
-    for text in ("ghp" + "_" + "Z9" * 18, "https://evil.com", "discord.gg/other"):
-        with pytest.raises(UserFacingError):
+    for text, rule in (
+        ("ghp" + "_" + "Z9" * 18, "secret in message"),
+        ("https://evil.com", "phishing link"),
+        ("discord.gg/other", "invite to another server"),
+    ):
+        with pytest.raises(UserFacingError, match=rule):
             await setup.cog.ensure_postable(text)
     await setup.cog.ensure_postable("More CTF nights: https://ctftime.org")
 
