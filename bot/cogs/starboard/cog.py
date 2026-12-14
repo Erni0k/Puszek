@@ -34,8 +34,7 @@ NO_MENTIONS = discord.AllowedMentions.none()
 class Starboard(commands.Cog):
     def __init__(self, bot: PuszekBot) -> None:
         self.bot = bot
-        # Reaction events come in bursts; one at a time keeps a message from being
-        # posted twice.
+        # A deletion waits for a running refresh, so it finds the copy that was just posted.
         self.lock = asyncio.Lock()
         self.refreshes = Coalescer()
 
