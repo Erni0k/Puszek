@@ -347,7 +347,9 @@ class Antiraid(commands.Cog):
     @app_commands.describe(name="Backup file")
     @app_commands.autocomplete(name=backup_autocomplete)
     @require_staff(StaffLevel.ADMIN)
-    async def backup_restore(self, interaction: discord.Interaction, name: str) -> None:
+    async def backup_restore(
+        self, interaction: discord.Interaction, name: app_commands.Range[str, 1, 100]
+    ) -> None:
         guild = self.require_owner(interaction)
         plan = await self.load_plan(guild, name)
         if plan.empty:

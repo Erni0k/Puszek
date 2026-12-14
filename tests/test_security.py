@@ -1,0 +1,98 @@
+"""Rules the whole code base must keep. See docs/SECURITY-REVIEW.md."""
+
+from __future__ import annotations
+
+import ast
+import re
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from discord import app_commands
+
+from bot.config import BotConfig, Settings
+from bot.core.bot import ALLOWED_MENTIONS, PuszekBot
+from bot.core.permissions import StaffLevel, required_level
+
+BOT_DIR = Path(__file__).parent.parent / "bot"
+SOURCES = {path.relative_to(BOT_DIR).as_posix(): path for path in BOT_DIR.rglob("*.py")}
+
+# Commands any member may use. Everything else must have a require_staff check.
+PUBLIC_COMMANDS = {
+    "ping",
+    "status",
+    "cve",
+    "cve-alerts list",
+    "cve-alerts subscribe",
+    "cve-alerts unsubscribe",
+    "tag",
+    "tags list",
+    "resources",
+    "suggest",
+}
+
+
+def calls(source: str) -> Iterator[tuple[str, ast.Call]]:
+    """Every call in ``source`` as (called name, node)."""
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call):
+            yield ast.unparse(node.func), node
+
+
+@pytest.fixture
+async def commands(tmp_path) -> list[app_commands.Command]:
+    settings = Settings(
+        _env_file=None,
+        discord_token="x",
+        guild_id=42,
+        database_url=f"sqlite+aiosqlite:///{tmp_path / 'test.db'}",
+    )
+    bot = PuszekBot(settings, BotConfig())
+    await bot.load_cogs()
+    found = [c for c in bot.tree.walk_commands() if isinstance(c, app_commands.Command)]
+    for name in list(bot.cogs):
+        await bot.remove_cog(name)
+    await bot.engine.dispose()
+    return found
+
+
+async def test_only_listed_commands_are_public(commands) -> None:
+    public = {c.qualified_name for c in commands if required_level(c) is StaffLevel.NONE}
+    assert public == PUBLIC_COMMANDS
+    assert len(commands) > len(public)
+
+
+async def test_text_options_have_a_length_limit(commands) -> None:
+    unlimited = {
+        f"{command.qualified_name} {parameter.name}"
+        for command in commands
+        for parameter in command.parameters
+        if parameter.type.name == "string"
+        and not parameter.choices
+        and (parameter.max_value or 10_000) > 4000
+    }
+    assert unlimited == set()
+
+
+def test_mentions_are_off_by_default() -> None:
+    assert ALLOWED_MENTIONS.everyone is False
+    assert ALLOWED_MENTIONS.roles is False
+
+
+@pytest.mark.parametrize("name", sorted(SOURCES))
+def test_source_rules(name: str) -> None:
+    source = SOURCES[name].read_text(encoding="utf-8")
+    for called, call in calls(source):
+        assert called not in {"eval", "exec", "compile", "os.system"}, f"{name}:{call.lineno}"
+        assert not called.startswith(("subprocess.", "pickle.")), f"{name}:{call.lineno}"
+        # The shared HTTP client is the only way out; it checks the domain allowlist.
+        if called.endswith("ClientSession"):
+            assert name == "core/http.py"
+        # SQL text must be a constant: values go through the ORM.
+        if called in {"text", "sa.text", "sqlalchemy.text"} or called.endswith("exec_driver_sql"):
+            assert isinstance(call.args[0], ast.Constant), f"{name}:{call.lineno}"
+        if called.endswith("AllowedMentions"):
+            everyone = next((k.value for k in call.keywords if k.arg == "everyone"), None)
+            assert isinstance(everyone, ast.Constant), f"{name}:{call.lineno}"
+            assert everyone.value is False, f"{name}:{call.lineno}"
+    assert not re.search(r"AllowedMentions\.all\(", source)
