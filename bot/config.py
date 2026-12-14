@@ -78,9 +78,9 @@ class Settings(BaseSettings):
     @field_validator("heartbeat_url")
     @classmethod
     def _https_heartbeat(cls, value: SecretStr | None) -> SecretStr | None:
-        if value is None or not value.get_secret_value().strip():
+        url = value.get_secret_value().strip() if value is not None else ""
+        if not url:
             return None
-        url = value.get_secret_value().strip()
         parts = urlsplit(url)
         if parts.scheme != "https" or not parts.hostname or "@" in parts.netloc or parts.port:
             raise ValueError("must be an https:// URL without credentials or a port")
@@ -102,7 +102,8 @@ class Settings(BaseSettings):
         """Host of ``heartbeat_url``, added to the HTTP allowlist."""
         if self.heartbeat_url is None:
             return []
-        return [urlsplit(self.heartbeat_url.get_secret_value()).hostname or ""]
+        host = urlsplit(self.heartbeat_url.get_secret_value()).hostname
+        return [host] if host else []
 
 
 class _Strict(BaseModel):

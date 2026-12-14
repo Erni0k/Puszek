@@ -24,7 +24,7 @@ import asyncio
 import enum
 import sys
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import discord
 from pydantic import ValidationError
@@ -170,7 +170,7 @@ async def apply_steps(
             role = await guild.create_role(
                 name=step.name, permissions=discord.Permissions.none(), reason=AUDIT_REASON
             )
-            step = Step(step.kind, step.key, step.name, step.action, role.id)
+            step = replace(step, id=role.id)
         done.append(step)
 
     if any(s.kind == "channels" and s.action is Action.CREATE for s in done):
@@ -190,7 +190,7 @@ async def apply_steps(
                 channel = await guild.create_text_channel(
                     step.name, category=category, reason=AUDIT_REASON
                 )
-                done[index] = Step(step.kind, step.key, step.name, step.action, channel.id)
+                done[index] = replace(step, id=channel.id)
     return done
 
 
@@ -245,7 +245,9 @@ def main(argv: list[str] | None = None) -> int:
         asyncio.run(run(settings, config, args.apply))
     except discord.Forbidden:
         print(
-            "Missing permissions: the bot needs Manage Roles and Manage Channels.", file=sys.stderr
+            "Missing permissions: the bot needs Manage Roles and Manage Channels. "
+            "Run it again after fixing them; anything already created is reused.",
+            file=sys.stderr,
         )
         return 1
     except discord.LoginFailure:

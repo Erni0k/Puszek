@@ -48,7 +48,7 @@ loses their account. Create a team and let the team own the application.
    take over the bot, so this is not optional.
 2. Open the [Developer Portal](https://discord.com/developers/teams) -> **Teams -> New
    Team**. Name it after the club.
-3. **Invite 2-3 board members** (not more). Roles in the team:
+3. **Invite 2-3 board members**, no more. Roles in the team:
 
    | Team role | Give to | Can |
    | --- | --- | --- |
@@ -72,17 +72,17 @@ In the application:
    - *Install Link*: **None**. The invite link comes from our script (section 3), with
      the exact permissions.
 2. **Bot**:
-   - **Public Bot: off.** Only team members can add it to a server. (Discord refuses
-     this while an install link is set; set the install link to *None* first.)
+   - **Public Bot: off.** Only team members can add it to a server. Discord refuses
+     this while an install link is set, so set the install link to *None* first.
    - **Requires OAuth2 Code Grant: off.**
    - **Privileged Gateway Intents:** turn on **Server Members Intent** and **Message
      Content Intent**. Leave **Presence Intent** off. Without the two intents the bot
      fails to log in.
    - Optionally set the avatar and the name.
-3. **General Information**: copy the **Application ID**. It is not secret; you need it for
-   the invite link.
-4. **Bot -> Reset Token**: copy the token once and put it straight into `.env` on the
-   host (section 4). It is the bot's password:
+3. In **General Information**, copy the **Application ID**. It is not secret. The invite
+   link needs it.
+4. In **Bot**, click **Reset Token**. Copy the token once and put it straight into `.env`
+   on the host (section 4). The token is the bot's password, so:
    - never paste it in Discord, in an issue, in a screenshot or in a chat with anyone;
    - never commit it; `.env` is in `.gitignore`;
    - if it leaks, follow section 9.
@@ -93,7 +93,7 @@ On the club server (*Server Settings*):
 
 - *Safety Setup -> Permissions -> Require 2FA for moderator actions*: **on**. Then staff
   without 2FA cannot ban, kick or delete messages, even if their account is taken over.
-- *Roles*: give the staff roles only what they use. Nobody needs Administrator for
+- In *Roles*, give the staff roles only what they use. Nobody needs Administrator for
   everyday moderation; Puszek's staff levels come from `roles.board` and
   `roles.moderators` in `config.yaml`, not from Discord permissions.
 
@@ -113,7 +113,7 @@ on the server icon, *Copy Server ID*).
 
 Options:
 
-- `--exclude MODULE ...` leaves out permissions that only these modules need, e.g.
+- `--exclude MODULE ...` leaves out permissions that only these modules need, for example
   `--exclude events tickets` if you will not use them;
 - `--native-automod` adds **Manage Server**, needed only with `automod.native.enabled: true`
   (syncing Discord AutoMod rules).
@@ -206,7 +206,7 @@ docker compose run --rm puszek python -m bot.tools.bootstrap
 For each item it prints:
 
 - `ok`: the ID in `config.yaml` exists on the server;
-- `reuse`: not in the config, but a channel or role with the default name (e.g.
+- `reuse`: not in the config, but a channel or role with the default name (for example
   `#mod-log`, `@Moderators`) exists, so that one is used;
 - `create`: it will be created.
 
@@ -237,7 +237,7 @@ With [Healthchecks.io](https://healthchecks.io) (free plan):
 
 1. **Add Check**, name *Puszek*. Schedule: **Period 1 minute, Grace time 4 minutes**.
    No ping for more than 5 minutes raises an alert.
-2. **Integrations**: add e-mail for 2-3 board members and, optionally, a Discord webhook
+2. In **Integrations**, add e-mail for 2-3 board members and, optionally, a Discord webhook
    to a staff channel. Webhooks work without the bot, so the alert arrives even when the
    bot is down. Send the alert somewhere people will notice it.
 3. Copy the ping URL (`https://hc-ping.com/<uuid>`) into `HEARTBEAT_URL` in `.env` and
@@ -273,8 +273,8 @@ age`, `brew install age`, `winget install FiloSottile.age`):
 age-keygen -o puszek-backup.key
 ```
 
-It prints `Public key: age1...`. Keep `puszek-backup.key` safe: a password manager entry
-of the board or an encrypted USB stick, at least in two places. **Without it no backup
+It prints `Public key: age1...`. Store `puszek-backup.key` in at least two places, for
+example the board's password manager and an encrypted USB stick. **Without it no backup
 can be restored.** Each restoring person can have their own key; list all public keys,
 separated by spaces, in `AGE_RECIPIENTS`.
 
@@ -283,8 +283,8 @@ separated by spaces, in `AGE_RECIPIENTS`.
 Any rclone remote works. Two common choices:
 
 - **S3-compatible bucket** (Backblaze B2, Cloudflare R2, a university S3, ...). Create a
-  bucket, e.g. `puszek-backups`, and an access key limited to that bucket. Better: a key
-  that can write but **not delete**, with a lifecycle rule on the bucket that removes
+  bucket, for example `puszek-backups`, and an access key limited to that bucket. Safer
+  still is a key that can write but **not delete**, with a lifecycle rule on the bucket that removes
   files older than 30 days; then set `BACKUP_KEEP_DAYS=0`. Someone with access to the
   host then cannot wipe the backups.
 - **SFTP** to another machine (a NAS, another VPS) with a user that can only write to one
@@ -295,7 +295,7 @@ Any rclone remote works. Two common choices:
 | Variable | Value |
 | --- | --- |
 | `AGE_RECIPIENTS` | the `age1...` public key(s) |
-| `BACKUP_REMOTE` | `offsite:<bucket or path>`, e.g. `offsite:puszek-backups` |
+| `BACKUP_REMOTE` | `offsite:<bucket or path>`, for example `offsite:puszek-backups` |
 | `BACKUP_HOUR_UTC` | hour of the daily backup (default 2) |
 | `BACKUP_KEEP_DAYS` | days to keep, `0` keeps everything (default 30) |
 | `BACKUP_HEARTBEAT_URL` | optional: a second Healthchecks.io check (period 1 day, grace 2 hours) that alerts when a daily backup is missing |
@@ -366,7 +366,7 @@ options, they have defaults; copy the ones you want into `config.yaml`.
 
 To roll back, set `PUSZEK_TAG=sha-<previous commit>` in `.env` and run `docker compose up
 -d`. If the update ran a database migration, the old version may not start on the new
-schema: restore the backup made before the update (section 7.4). Remove `PUSZEK_TAG`
+schema. In that case, restore the backup made before the update (section 7.4). Remove `PUSZEK_TAG`
 again to return to `latest`.
 
 ## 9. Token leak: rotating the token
@@ -389,8 +389,7 @@ count. Any team admin can do it.
    - Puszek's own alerts in `channels.alerts` and the `server_log` channel;
    - for damage to channels or roles: `/backup list` and `/backup restore` (server owner).
 4. **Find how it leaked** (a commit, a screenshot, a paste, a shared file) and remove it
-   there. In git history a removal is not enough: the token was already rotated, which is
-   what matters.
+   there. Rewriting git history is not needed, because the old token no longer works.
 5. **If the whole `.env` leaked**, rotate the rest too: a new `TICKET_HASH_SALT` (resets
    the per-person limits of anonymous reports, nothing else), a new NVD API key, a new
    Healthchecks check (it gets a new ping URL; delete the old check), and the storage keys in
@@ -416,7 +415,7 @@ and messages the team owner; the bot is then offline until step 2.
 - Tag `v1.2.3`: published as `1.2.3` and `1.2`.
 
 The workflow uses only the built-in `GITHUB_TOKEN`; there are no other secrets to set.
-The images contain no secrets: the bot's Dockerfile copies only `pyproject.toml`,
+The images contain no secrets. The bot's Dockerfile copies only `pyproject.toml`,
 `uv.lock`, `alembic.ini` and `bot/`, and `.dockerignore` keeps `.env`, `config.yaml`,
 `backup.env` and `data/` out of the build context. Secrets reach the containers only at
 runtime, from `.env` and `backup.env` on the host.

@@ -43,7 +43,7 @@ members with recent warnings, and keep it with the board.
 
 1. Create a test server and a second application *Puszek (test)* ([DEPLOYMENT.md, section
    2](DEPLOYMENT.md#21-team-first-then-the-application)). The club bot cannot join the
-   test server: it leaves every server except `GUILD_ID`.
+   test server, because it leaves every server except `GUILD_ID`.
 2. Run it with the test token and `GUILD_ID` of the test server, on a laptop (`uv run`)
    or in a separate directory on the host with its own `.env`, `config.yaml` and `data/`.
 3. Create the channels and roles with the bootstrap script, then copy the club setup from
@@ -78,17 +78,17 @@ members with recent warnings, and keep it with the board.
    restarts and updates.
 3. Run the bootstrap script for the log channels, put the IDs in `config.yaml` and
    restart.
-4. For a week, compare Puszek's logs with Carl-bot's: every deletion, edit, join, leave and
-   role change should show up in both, with the right moderator from the audit log.
+4. For a week, compare Puszek's logs with Carl-bot's. Every deletion, edit, join, leave
+   and role change should show up in both, with the right moderator from the audit log.
 
-Disabled modules do nothing: no commands, no listeners, no tasks. The bot only reads.
+A disabled module runs no commands, listeners or tasks, so the bot only reads and logs.
 
 ### Stage 3: switch over feature by feature
 
-For each feature, in this order, on the same day: turn it on in Puszek, turn it off in the
-old bot, check. If something is wrong, turn it off in Puszek and back on in the old bot,
-fix, try again. Never leave both on: members would get two welcome messages, two
-punishments or two deleted-message entries.
+Switch each feature in this order, all on the same day. Turn it on in Puszek, turn it
+off in the old bot and check it. If something is wrong, turn it off in Puszek and back on
+in the old bot, fix the problem and try again. Never leave both on, or members get two
+welcome messages, two punishments or two deleted-message entries.
 
 1. Logs
 2. Moderation
@@ -96,8 +96,8 @@ punishments or two deleted-message entries.
 4. Tags
 5. Welcome and onboarding
 6. Reaction roles
-7. Everything new (events, announcements, tickets, feeds, suggestions, starboard): these
-   replace nothing, turn them on when the board is ready.
+7. The new modules (events, announcements, tickets, feeds, suggestions, starboard). They
+   replace nothing, so turn them on when the board is ready.
 
 ### Stage 4: removing MEE6 and Carl-bot
 
@@ -111,13 +111,13 @@ When every checklist is done and a week has passed without going back:
    its channel overwrites), log channels nobody reads any more.
 4. In the MEE6 and Carl-bot dashboards, remove the server or ask for its data to be
    deleted, if the dashboard offers it.
-5. Check *Server Settings -> Integrations* and the audit log: no webhooks or apps left
-   from the old bots.
+5. Check *Server Settings -> Integrations* and the audit log for webhooks or apps the old
+   bots left behind.
 
 ## Checklists
 
-Each feature: what to set up in Puszek, what to turn off in the old bot, what to test. The
-README describes every option.
+Each checklist says what to set up in Puszek, what to turn off in the old bot and what to
+test. The README describes every option.
 
 ### Welcome messages
 
@@ -154,7 +154,7 @@ README describes every option.
 | Test | Edit and delete a message, bulk delete with `/purge`, join and leave, change a nickname and a role, create and delete a channel: each shows up once, with the moderator who did it. |
 
 - [ ] Log channels visible to staff only
-- [ ] `logging.ignored_channels` covers channels nobody should log (e.g. a board-only channel, if the board wants that)
+- [ ] `logging.ignored_channels` covers channels nobody should log (for example a board-only channel, if the board wants that)
 - [ ] One week of side-by-side logs compared in stage 2
 - [ ] Carl-bot logging off; its log channels archived or deleted
 
@@ -193,7 +193,7 @@ README describes every option.
 | Test | As a moderator on a test account: `/warn`, `/timeout`, `/untimeout`, `/kick`, `/ban` with a duration, `/unban`, `/case view`, `/history`, `/purge`, `/lock` and `/unlock`. A moderator cannot act on the board or on someone with a higher role. |
 
 - [ ] Moderator and board roles in `config.yaml`
-- [ ] Mute role replaced by Discord timeouts: members muted with the old role get a timeout or are unmuted, then the role's channel overwrites and the role are deleted
+- [ ] Mute role replaced by Discord timeouts. Members muted with the old role get a timeout or are unmuted, then the role and its channel overwrites are deleted
 - [ ] Old infraction history exported (stage 0)
 - [ ] Moderators know the new commands (`/warn` instead of `!warn` or `?warn`, `/timeout` instead of mute)
 - [ ] Old moderation commands off
@@ -210,7 +210,7 @@ What it needs:
 | View Channels | see the channels it counts |
 | Read Message History | count messages |
 | Send Messages, Embed Links | answer its commands, in the channels where they are used |
-| Manage Channels | only for stat counter channels (e.g. a member count in a channel name), on those channels only |
+| Manage Channels | only for stat counter channels (for example a member count in a channel name), on those channels only |
 
 What to do:
 
@@ -232,8 +232,8 @@ What to do:
    should be staff-only.
 6. In the Statbot dashboard, only board members should have access.
 
-Check again after Statbot updates: if it asks for new permissions, decide whether they
-are needed before granting them.
+When Statbot asks for new permissions after an update, decide whether they are needed
+before granting them.
 
 ## Appendix A: Carl-bot reaction roles to role panels
 
