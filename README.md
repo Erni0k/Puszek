@@ -130,7 +130,7 @@ Two files, both ignored by git:
 ### Log channels
 
 The logging module posts to three channels and stores every event in the database for
-`logging.retention_days` (90 by default); a task deletes older events every 6 hours.
+`logging.retention_days` (90 by default). A task deletes older events every 6 hours.
 
 | Key | What is logged |
 | --- | --- |
@@ -139,8 +139,8 @@ The logging module posts to three channels and stores every event in the databas
 | `channels.server_log` | Channels and roles created, deleted or changed, permission changes, new webhooks, integrations and bots added |
 
 Set the channel IDs in `config.yaml` or at runtime with `/config set channels.message_log
-#channel`; `null` (or `/config set ... none`) turns that log off, while events are still
-stored. Give the bot **View Audit Log** so server and member log entries show who made the
+#channel`. `null` (or `/config set ... none`) turns that log off, but the bot still stores
+the events. Give the bot **View Audit Log** so server and member log entries show who made the
 change, and keep the log channels visible only to staff.
 
 ```yaml
@@ -356,7 +356,7 @@ and Puszek rules that are no longer configured are deleted.
 ### Anti-raid and anti-nuke
 
 Alerts go to `channels.alerts` (or `channels.mod_log` when it is not set) and ping the
-`roles.board` roles (`antiraid.ping_board`); they are the only messages that ping roles.
+`roles.board` roles (`antiraid.ping_board`). Only these alerts and `/announce` ping roles.
 Make the board role mentionable (Server Settings, Roles), since the bot does not get the
 Mention Everyone permission.
 
@@ -368,11 +368,11 @@ Mention Everyone permission.
 - **Anti-nuke.** Channel deletions, role deletions, bans and kicks are counted per person
   from the audit log. More than `antiraid.nuke_action_limit` (5) within
   `antiraid.nuke_window_seconds` (60 s) removes every role the bot can remove from that
-  person and alerts the board (managed roles and roles above the bot's must be removed by
-  hand; for a bot, kick it). The server owner, Puszek and `antiraid.trusted_ids` (users and
-  bots, only editable in `config.yaml`) are never limited. Bans and
-  kicks made with Puszek's commands count for the staff member who ran them, and an
-  automatic kick or ban after `/warn` counts for the person who gave the warning.
+  person and alerts the board. The board has to remove managed roles and roles above the
+  bot's by hand, and kick the offender if it is a bot. The server owner, Puszek and
+  `antiraid.trusted_ids` (users and bots, only editable in `config.yaml`) are never
+  limited. Bans and kicks made with Puszek's commands count for the staff member who ran
+  them. An automatic kick or ban after `/warn` counts for the person who gave the warning.
 - **Security alerts** when someone adds a bot, creates a webhook, creates a role with
   Administrator, adds Administrator to a role or gives a member a role with Administrator.
 - **Backups.** Every day at `antiraid.backup_hour_utc` (03:00 UTC) the bot saves channels,
@@ -386,9 +386,9 @@ Mention Everyone permission.
 | `/backup list` | admin | List saved backups |
 | `/backup restore name` | server owner | Preview the changes, then restore after pressing **Restore** |
 
-A restore never deletes anything: deleted roles and channels are recreated (with their
-permission overwrites, pointing at recreated roles) and changed names, permissions,
-topics and categories are set back. Roles and channels created after the backup are left
+A restore never deletes anything. It recreates deleted roles and channels with their
+permission overwrites, and sets changed names, permissions, topics and categories back.
+Roles and channels created after the backup are left
 alone, and channel order is not restored. The bot can only grant permissions it has
 itself and edit roles below its own, so Administrator and anything above Puszek's role
 are left out and listed in the result.
@@ -421,22 +421,22 @@ refused.
 
 - **Announcement channel.** `announce_in`, otherwise `channels.events`, otherwise
   `channels.announcements` (both editable with `/config set`).
-- **Sign-ups.** **Sign up** toggles; it stays open until the event ends. Signed-up members
-  get a DM 24 hours and 1 hour before the start. Someone who signs up later than that only
-  gets the reminders still ahead. Reminders are stored per member in the database and
-  sent by a task that runs every minute, so a restart neither repeats nor skips them; if
-  the bot was offline when the 24 h reminder was due, only the 1 h one is sent. Members
-  with closed DMs are skipped.
+- **Sign-ups.** Clicking **Sign up** again removes the sign-up. The button works until the
+  event ends. Signed-up members get a DM 24 hours and 1 hour before the start. Someone who
+  signs up later than that only gets the reminders still ahead. The bot stores reminders per
+  member in the database and sends them from a task that runs every minute, so a restart
+  does not repeat them. If the bot was offline when the 24 h reminder was due, it sends only
+  the 1 h one. It skips members with closed DMs.
 - **Attendance.** **I'm here** works only while the event is running. The CSV (UTF-8, opens
   in Excel) lists everyone who signed up or checked in: `user_id, name, signed_up,
   checked_in, checked_in_at` (local time). Names starting with `=`, `+`, `-` or `@` are
   prefixed with `'` so spreadsheets do not run them as formulas.
 - **Status.** At the start the bot starts the Discord event and enables **I'm here**; at
   the end it ends the Discord event and disables the buttons.
-- **Weekly events** (`weekly: true`): when an occurrence ends, the next one is created a
-  week later at the same local time (also across clock changes) with a new Discord event
-  and a new announcement; sign-ups and attendance are per occurrence. Weeks missed while
-  the bot was offline are skipped. `/event cancel` on the next occurrence ends the series.
+- **Weekly events** (`weekly: true`). When an occurrence ends, the bot creates the next one
+  a week later at the same local time (also across clock changes), with a new Discord event
+  and a new announcement. Each occurrence has its own sign-ups and attendance. The bot skips
+  weeks it missed while offline. `/event cancel` on the next occurrence ends the series.
 
 ### Announcements and polls
 
@@ -448,26 +448,26 @@ refused.
 | `/poll create question options duration [anonymous] [channel]` | moderator | A poll with one button per option; `options` are 2-10 answers separated by `\|` (e.g. `Mon \| Wed \| Fri`), `duration` e.g. `30m`, `2h`, `1d` (at most 30 days) |
 | `/poll close number` | moderator | Close a poll now |
 
-- **Ping.** `ping` notifies one role: the message is sent with allowed mentions set to
-  that role only, so `@everyone`, `@here`, users and other roles in the text never ping.
-  `@everyone` cannot be chosen. The role must be mentionable (the bot has no Mention
-  Everyone permission); the preview warns when it is not.
+- **Ping.** `ping` notifies one role. The bot allows mentions of that role only, so
+  `@everyone`, `@here`, users and other roles in the text never ping. `@everyone` cannot be
+  chosen. The role must be mentionable, because the bot has no Mention Everyone permission.
+  The preview warns when it is not.
 - **Scheduling.** `schedule` takes a date like `/event create` (at least a minute and at
   most a year ahead). Scheduled announcements are stored in the database and posted by a
   task that runs every 30 seconds, also after a restart (late if the bot was offline). If
   the channel or role is gone, the announcement is marked as failed and reported in
   `channels.mod_log`.
-- **Polls.** One vote per member: clicking another option changes the vote, clicking the
-  same one removes it. While the poll is open only the number of votes is shown; when it
-  closes (automatically at the end, or with `/poll close`) the message shows the counts,
-  percentages and winner. Public polls also list who voted for what; anonymous polls never
-  show voters and their individual votes are deleted from the database when they close.
+- **Polls.** Each member has one vote. Clicking another option changes the vote, and
+  clicking the same one removes it. An open poll shows only the number of votes. When it
+  closes (at the end, or with `/poll close`), the message shows the counts, percentages and
+  winner. Public polls also list who voted for what. Anonymous polls never show voters, and
+  the bot deletes their individual votes from the database when they close.
 
 ### Tickets
 
 `/tickets panel post [channel]` (admin) posts a panel with one button per category:
 **Question for the board**, **Report a violation**, **Appeal a penalty** and **Proposal**,
-plus **Report anonymously**. A button opens a form; the answer starts the ticket.
+plus **Report anonymously**. A button opens a form, and the answer starts the ticket.
 
 | Key | Meaning |
 | --- | --- |
@@ -485,9 +485,10 @@ plus **Report anonymously**. A button opens a form; the answer starts the ticket
 These are set in `config.yaml` only, not with `/config set`.
 
 - **Who sees a ticket.** The author and members with a `roles.board` role. In thread mode
-  the board members are added to the thread when it opens (people who join the board later
-  are not); members with Manage Threads or Administrator see every private thread, and
-  Administrator sees every channel, so do not give those to anyone outside the board. The
+  the bot adds the board members to the thread when it opens. It does not add people who
+  join the board later. Members with Manage Threads or Administrator see every private
+  thread, and Administrator sees every channel, so do not give those to anyone outside the
+  board. The
   thread or channel name is the category and number (e.g. `appeal-0007`), never the
   author's name.
 - **Limit.** One open ticket per person and category, enforced by the database. If the
@@ -497,10 +498,10 @@ These are set in `config.yaml` only, not with `/config set`.
 - **Claim and Close.** Every ticket starts with **Claim** (board only; shows who handles
   it) and **Close** (author or board, asks for a reason). Closing stores a `.txt`
   transcript in the database and posts it with the reason to `tickets.archive_channel`.
-  Ticket threads are then locked and archived; ticket channels are deleted. If that
-  fails, the person closing is told to do it by hand. Transcripts
-  list time (in `timezone`), author name and ID, text, embeds and attachment links;
-  tokens and passwords are redacted like in the logs.
+  It then locks and archives a ticket thread, or deletes a ticket channel. If that fails,
+  the bot tells the person closing to do it by hand. Transcripts list time (in `timezone`),
+  author name and ID, text, embeds and attachment links. Tokens and passwords are redacted
+  like in the logs.
 - **Retention.** Every 6 hours the bot deletes transcripts from the database when their
   ticket was closed more than `tickets.transcript_retention_days` days ago. The ticket's
   author, dates and close reason stay. The bot does not delete the files in
@@ -509,8 +510,8 @@ These are set in `config.yaml` only, not with `/config set`.
 - **Anonymous reports.** The form's text is posted to `tickets.reports_channel` as
   "Anonymous report #N" without the author. The bot stores only an HMAC-SHA256 of the
   author's ID keyed with `TICKET_HASH_SALT` (from `.env`, never in `config.yaml`) to
-  enforce `tickets.anonymous_limit`; nobody can recover the author from it without the
-  salt, and the author is never logged. Without the salt or the channel, the button tells
+  enforce `tickets.anonymous_limit`. Nobody can recover the author from it without the
+  salt, and the bot never logs the author. Without the salt or the channel, the button tells
   members to open a ticket instead.
 
 Staff levels: members with a `roles.board` role (and the server owner) are **admin**
