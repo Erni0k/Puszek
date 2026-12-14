@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from functools import partial
 from typing import TYPE_CHECKING
 
 import discord
@@ -20,6 +21,7 @@ from bot.cogs.starboard.logic import (
     star_embed,
 )
 from bot.cogs.starboard.models import StarboardEntry
+from bot.utils.coalesce import Coalescer
 
 if TYPE_CHECKING:
     from bot.core.bot import PuszekBot
@@ -32,9 +34,9 @@ NO_MENTIONS = discord.AllowedMentions.none()
 class Starboard(commands.Cog):
     def __init__(self, bot: PuszekBot) -> None:
         self.bot = bot
-        # Reaction events come in bursts; one at a time keeps a message from being
-        # posted twice.
+        # A deletion waits for a running refresh, so it finds the copy that was just posted.
         self.lock = asyncio.Lock()
+        self.refreshes = Coalescer()
 
     @property
     def emoji(self) -> str:
@@ -99,6 +101,9 @@ class Starboard(commands.Cog):
             )
         ):
             return
+        await self.refreshes.run(message_id, partial(self.refresh, channel, message_id, board))
+
+    async def refresh(self, channel: Source, message_id: int, board: discord.TextChannel) -> None:
         async with self.lock:
             try:
                 message = await channel.fetch_message(message_id)

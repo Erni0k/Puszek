@@ -20,10 +20,10 @@ Contents:
 ## 1. What you need
 
 - **A host** that is always on:
-  - a Linux VPS (1 vCPU and 1 GB RAM are plenty), or
+  - a Linux VPS (1 vCPU and 1 GB RAM are enough), or
   - a Raspberry Pi 3B+, 4 or 5 with a **64-bit** OS (Raspberry Pi OS 64-bit or Ubuntu
-    Server). 32-bit systems are not supported. Prefer an SSD over the SD card; either
-    way, set up backups (section 7);
+    Server). 32-bit systems are not supported. Prefer an SSD over the SD card, and set up
+    backups (section 7) in both cases;
   - or any other machine with Docker (amd64 or arm64).
 - **Docker Engine with the Compose plugin.** On Debian, Ubuntu and Raspberry Pi OS:
   `curl -fsSL https://get.docker.com | sh`, then check `docker compose version`.
@@ -44,9 +44,9 @@ An application owned by one person's account is lost when that person leaves the
 loses their account. Create a team and let the team own the application.
 
 1. Every person who will have access turns on **two-factor authentication** in Discord
-   (*User Settings -> My Account -> Enable Two-Factor Auth*). Whoever is on the team can
+   (*User Settings, My Account, Enable Two-Factor Auth*). Whoever is on the team can
    take over the bot, so this is not optional.
-2. Open the [Developer Portal](https://discord.com/developers/teams) -> **Teams -> New
+2. Open the [Developer Portal](https://discord.com/developers/teams), **Teams, New
    Team**. Name it after the club.
 3. **Invite 2-3 board members**, no more. Roles in the team:
 
@@ -56,9 +56,9 @@ loses their account. Create a team and let the team own the application.
    | Admin | 1-2 other board members | manage the app, reset the token, manage members |
    | Developer / Read-only | nobody for now | |
 
-   When the board changes, the old members are removed and the new ones invited; the
-   owner transfers ownership before leaving.
-4. **Applications -> New Application**, name it *Puszek* and choose the team as the owner.
+   When the board changes, remove the old members and invite the new ones. The owner
+   transfers ownership before leaving.
+4. **Applications, New Application**, name it *Puszek* and choose the team as the owner.
 
 For the test server create a second application, *Puszek (test)*, in the same team. It
 gets its own token, so a leak of the test token does not touch the club server.
@@ -91,10 +91,10 @@ In the application:
 
 On the club server (*Server Settings*):
 
-- *Safety Setup -> Permissions -> Require 2FA for moderator actions*: **on**. Then staff
+- *Safety Setup, Permissions, Require 2FA for moderator actions*: **on**. Then staff
   without 2FA cannot ban, kick or delete messages, even if their account is taken over.
 - In *Roles*, give the staff roles only what they use. Nobody needs Administrator for
-  everyday moderation; Puszek's staff levels come from `roles.board` and
+  everyday moderation. Puszek's staff levels come from `roles.board` and
   `roles.moderators` in `config.yaml`, not from Discord permissions.
 
 ## 3. Inviting the bot
@@ -124,12 +124,12 @@ module needs which permission.
 
 After inviting:
 
-1. *Server Settings -> Roles*: drag the **Puszek** role above every role it hands out
+1. *Server Settings, Roles*: drag the **Puszek** role above every role it hands out
    (member, newcomer, roles on panels) and above the roles of members it moderates.
    Keep it below the board's roles.
-2. Do not add permissions to the Puszek role by hand later. If a module needs more, it is
-   in the list in the code, and you invite again with a new link (re-inviting only updates
-   the role's permissions).
+2. Do not add permissions to the Puszek role by hand later. If a module needs more, the
+   list in the code has them. Invite the bot again with a new link, which only updates the
+   role's permissions.
 
 The bot leaves any server whose ID is not `GUILD_ID`.
 
@@ -150,6 +150,7 @@ cp backup.env.example backup.env
 chmod 600 .env backup.env
 mkdir -p data
 sudo chown 10001:10001 data
+sudo chmod 700 data            # the database holds message logs and ticket transcripts
 ```
 
 The containers run as user 10001 and can write only to `data/`. Without git, download
@@ -173,8 +174,8 @@ that has only the `read:packages` scope:
 
 ### 4.3 `config.yaml`
 
-Fill in the board and moderator role IDs, the channel IDs and the time zone; each key is
-described in `config.example.yaml` and in the README. Section 5 creates the log channels
+Fill in the board and moderator role IDs, the channel IDs and the time zone.
+`config.example.yaml` and the README describe each key. Section 5 creates the log channels
 and roles for you if they do not exist yet.
 
 ### 4.4 Start
@@ -189,7 +190,7 @@ Wait for `Ready as Puszek#...`, then run `/ping` and `/status` on the server. Mi
 run on every start. The bot restarts on crashes and after a reboot (`restart:
 unless-stopped`; Docker itself must start at boot: `sudo systemctl enable docker`).
 
-`docker compose up -d` without a service name also starts the backup container; set up
+`docker compose up -d` without a service name also starts the backup container, so set up
 `backup.env` (section 7) first.
 
 ## 5. Log channels and roles
@@ -216,9 +217,9 @@ To create the missing ones:
 docker compose run --rm puszek python -m bot.tools.bootstrap --apply
 ```
 
-New log channels go into a `puszek-logs` category that `@everyone` cannot see; the board
-and moderator roles can read it and only the bot can post. New roles have no permissions;
-set up their channel access yourself (see *Onboarding* in the README). The script never
+New log channels go into a `puszek-logs` category that `@everyone` cannot see. The board
+and moderator roles can read it and only the bot can post. New roles have no permissions,
+so set up their channel access yourself (see *Onboarding* in the README). The script never
 edits or deletes anything.
 
 At the end it prints a YAML block with the IDs. Copy it into `config.yaml` (merging with
@@ -246,8 +247,8 @@ With [Healthchecks.io](https://healthchecks.io) (free plan):
    wait 5 minutes, check that the alert arrived, then `docker compose start puszek`.
 
 The ping URL is a secret (anyone who has it can keep the check green), so it is redacted
-from logs like the token. Its host is allowed for outgoing HTTP automatically; you do not
-add it to `http.allowed_domains`.
+from logs like the token. The bot allows its host for outgoing HTTP, so do not add it to
+`http.allowed_domains`.
 
 Any service that accepts a "push" GET request works the same way, for example an
 [Uptime Kuma](https://github.com/louislam/uptime-kuma) *Push* monitor with a 60 s
@@ -261,8 +262,8 @@ packs it together with the anti-raid structure backups (`data/backups`), encrypt
 storage outside the host.
 
 Only the **public** key is on the host. Someone who breaks into the host can read the
-live database but cannot read older backups, and a dead host loses nothing past the last
-backup.
+live database but cannot read older backups. If the host dies, you lose only the changes
+made after the last backup.
 
 ### 7.1 Keys
 
@@ -275,17 +276,17 @@ age-keygen -o puszek-backup.key
 
 It prints `Public key: age1...`. Store `puszek-backup.key` in at least two places, for
 example the board's password manager and an encrypted USB stick. **Without it no backup
-can be restored.** Each restoring person can have their own key; list all public keys,
-separated by spaces, in `AGE_RECIPIENTS`.
+can be restored.** Each person who restores backups can have their own key. List all public
+keys, separated by spaces, in `AGE_RECIPIENTS`.
 
 ### 7.2 Storage
 
 Any rclone remote works. Two common choices:
 
 - **S3-compatible bucket** (Backblaze B2, Cloudflare R2, a university S3, ...). Create a
-  bucket, for example `puszek-backups`, and an access key limited to that bucket. Safer
-  still is a key that can write but **not delete**, with a lifecycle rule on the bucket that removes
-  files older than 30 days; then set `BACKUP_KEEP_DAYS=0`. Someone with access to the
+  bucket, for example `puszek-backups`, and an access key limited to that bucket. A key that
+  can write but **not delete** is safer. With such a key, add a lifecycle rule to the bucket
+  that removes files older than 30 days, and set `BACKUP_KEEP_DAYS=0`. Someone with access to the
   host then cannot wipe the backups.
 - **SFTP** to another machine (a NAS, another VPS) with a user that can only write to one
   directory.
@@ -349,8 +350,8 @@ person who set it up knows how.
 
 ## 8. Updating and rolling back
 
-Images are built by GitHub Actions (section 10). `latest` is the newest `main`; every
-commit also has a `sha-<7 characters>` tag.
+GitHub Actions builds the images (section 10). `latest` is the newest `main`. Every commit
+also has a `sha-<7 characters>` tag.
 
 ```sh
 cd /opt/puszek
@@ -361,8 +362,8 @@ docker compose up -d
 docker compose logs -f puszek
 ```
 
-Check `/status` (the version) and the log channels. If `config.example.yaml` gained new
-options, they have defaults; copy the ones you want into `config.yaml`.
+Check `/status` (the version) and the log channels. New options in `config.example.yaml`
+have defaults. Copy the ones you want into `config.yaml`.
 
 To roll back, set `PUSZEK_TAG=sha-<previous commit>` in `.env` and run `docker compose up
 -d`. If the update ran a database migration, the old version may not start on the new
@@ -371,10 +372,10 @@ again to return to `latest`.
 
 ## 9. Token leak: rotating the token
 
-A leaked token lets anyone act as the bot with all its permissions. Act at once; minutes
-count. Any team admin can do it.
+A leaked token lets anyone act as the bot with all its permissions. Reset it at once. Any
+team admin can do it.
 
-1. **Reset the token:** Developer Portal -> Puszek -> **Bot -> Reset Token** (2FA code).
+1. **Reset the token:** Developer Portal, Puszek, **Bot, Reset Token** (2FA code).
    The old token stops working immediately and the bot goes offline.
 2. **Put the new token in** `.env` on the host and recreate the container:
 
@@ -384,7 +385,7 @@ count. Any team admin can do it.
    ```
 
 3. **Check what happened** while the token was out:
-   - *Server Settings -> Audit Log*, filtered by the Puszek user: bans, kicks, deleted
+   - *Server Settings, Audit Log*, filtered by the Puszek user: bans, kicks, deleted
      channels or roles, new webhooks, changed permissions;
    - Puszek's own alerts in `channels.alerts` and the `server_log` channel;
    - for damage to channels or roles: `/backup list` and `/backup restore` (server owner).
@@ -398,7 +399,7 @@ count. Any team admin can do it.
 6. **Tell the board** what happened and what was done.
 
 Discord scans public GitHub repositories for tokens. If it finds one, it resets the token
-and messages the team owner; the bot is then offline until step 2.
+and messages the team owner. The bot is then offline until step 2.
 
 ## 10. Images and CI
 
@@ -414,14 +415,14 @@ and messages the team owner; the bot is then offline until step 2.
 - Push to `main`: published as `latest` and `sha-<commit>`.
 - Tag `v1.2.3`: published as `1.2.3` and `1.2`.
 
-The workflow uses only the built-in `GITHUB_TOKEN`; there are no other secrets to set.
+The workflow uses only the built-in `GITHUB_TOKEN`, so there are no other secrets to set.
 The images contain no secrets. The bot's Dockerfile copies only `pyproject.toml`,
 `uv.lock`, `alembic.ini` and `bot/`, and `.dockerignore` keeps `.env`, `config.yaml`,
 `backup.env` and `data/` out of the build context. Secrets reach the containers only at
 runtime, from `.env` and `backup.env` on the host.
 
 New packages on GHCR may start as private. To pull without logging in, make them public
-in *GitHub -> Packages -> puszek -> Package settings*.
+in *GitHub, Packages, puszek, Package settings*.
 
 To build the images yourself (both architectures, without publishing):
 

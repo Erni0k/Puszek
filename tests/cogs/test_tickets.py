@@ -17,13 +17,14 @@ from bot.cogs.tickets.logic import (
     TranscriptHeader,
     TranscriptMessage,
     format_transcript,
+    is_ticket_place,
     reporter_hash,
     thread_members,
     ticket_name,
     ticket_overwrites,
 )
 from bot.cogs.tickets.models import AnonymousReport, Ticket
-from bot.config import BotConfig, Settings
+from bot.config import BotConfig, Settings, TicketsConfig
 from bot.core.errors import UserFacingError
 from bot.db.base import Base, create_engine, create_session_factory
 
@@ -210,6 +211,23 @@ async def tickets(db) -> list[Ticket]:
 # --- logic -------------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("channel", "expected"),
+    [
+        ({"type": discord.ChannelType.private_thread, "parent_id": PARENT_ID}, True),
+        ({"type": discord.ChannelType.private_thread, "parent_id": 5}, False),
+        ({"type": discord.ChannelType.public_thread, "parent_id": PARENT_ID}, False),
+        ({"type": discord.ChannelType.text, "category_id": CATEGORY_ID}, True),
+        ({"type": discord.ChannelType.text, "category_id": None}, False),
+        ({}, False),
+    ],
+)
+def test_is_ticket_place(channel, expected) -> None:
+    cfg = TicketsConfig(parent_channel=PARENT_ID, category=CATEGORY_ID)
+    assert is_ticket_place(SimpleNamespace(**channel), cfg) is expected
+    assert not is_ticket_place(SimpleNamespace(type=discord.ChannelType.text), TicketsConfig())
+
+
 def test_ticket_name_has_no_user_name() -> None:
     assert ticket_name(7, TicketCategory.APPEAL) == "appeal-0007"
 
@@ -383,6 +401,19 @@ async def test_new_ticket_allowed_after_closing(env) -> None:
     assert [t.closed_at is None for t in await tickets(env.db)] == [False, True]
 
 
+async def test_opening_is_limited_per_person(env) -> None:
+    for _ in range(env.service.cfg.open_limit):
+        await open_ticket(env)
+        await close(env, env.author)
+    with pytest.raises(UserFacingError, match="at most 5 tickets"):
+        await env.service.ensure_can_open(env.guild, AUTHOR_ID, TicketCategory.APPEAL)
+    with pytest.raises(UserFacingError, match="at most 5 tickets"):
+        await open_ticket(env)
+    await open_ticket(env, user=env.stranger)
+    env.clock.now += timedelta(hours=25)
+    await open_ticket(env)
+
+
 async def test_failed_creation_frees_the_slot(env) -> None:
     env.parent.create_thread.side_effect = discord.HTTPException(
         SimpleNamespace(status=403, reason="Forbidden"), "no"
@@ -509,6 +540,38 @@ async def test_close_saves_transcript_and_archives(env) -> None:
 
     with pytest.raises(UserFacingError, match="already closed"):
         await close(env, env.board, "Again")
+
+
+async def test_old_transcripts_are_deleted_but_tickets_stay(env) -> None:
+    def ticket(closed_at: datetime | None, transcript: str | None) -> Ticket:
+        return Ticket(
+            guild_id=GUILD_ID,
+            category="question",
+            author_id=AUTHOR_ID,
+            opened_at=NOW - timedelta(days=500),
+            closed_at=closed_at,
+            transcript=transcript,
+        )
+
+    async with env.bot.db() as session, session.begin():
+        session.add_all(
+            [
+                ticket(NOW - timedelta(days=366), "old"),
+                ticket(NOW - timedelta(days=364), "recent"),
+                ticket(None, None),
+            ]
+        )
+    assert await env.cog.service.purge_transcripts() == 1
+    assert [t.transcript for t in await tickets(env.bot.db)] == [None, "recent", None]
+    assert await env.cog.service.purge_transcripts() == 0
+
+
+async def test_purge_task_reports_errors_and_keeps_running(env, monkeypatch) -> None:
+    report = AsyncMock()
+    monkeypatch.setattr("bot.cogs.tickets.cog.report_error", report)
+    env.cog.service.purge_transcripts = AsyncMock(side_effect=RuntimeError)
+    await env.cog.purge_task()
+    report.assert_awaited_once()
 
 
 async def test_retire_locks_and_archives_a_thread(env) -> None:

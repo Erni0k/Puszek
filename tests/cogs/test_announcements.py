@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import itertools
 import json
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -391,3 +393,40 @@ async def test_anonymous_poll_deletes_votes_on_close(setup) -> None:
     embed = setup.partial.edit.await_args.kwargs["embed"]
     assert all("<@" not in str(field.value) for field in embed.fields)
     assert await setup.cog.close_poll(poll.id) is None
+
+
+async def test_late_refresh_does_not_replace_the_results(setup) -> None:
+    poll = await make_poll(setup)
+    editing, release = asyncio.Event(), asyncio.Event()
+    shown = []
+
+    async def edit(*, embed, view=None) -> None:
+        editing.set()
+        await release.wait()
+        shown.append(embed.footer.text.startswith("Poll closed."))
+
+    setup.partial.edit = edit
+    refresh = partial(setup.cog.show_poll, poll.id)
+    vote = asyncio.create_task(setup.cog.refreshes.run(poll.id, refresh))
+    await editing.wait()
+    assert await setup.cog.close_poll(poll.id) == [0, 0, 0]
+    release.set()
+    await vote
+    await setup.cog.refreshes.run(poll.id, refresh)  # a vote from just before the end
+    assert shown == [False, True, True]
+
+
+async def test_vote_is_refused_when_the_poll_closes_after_the_click(setup) -> None:
+    poll = await make_poll(setup, anonymous=True)
+    await setup.cog.close_poll(poll.id)
+    assert not poll.closed  # loaded before it closed
+    with pytest.raises(UserFacingError, match="closed"):
+        await setup.cog.record_vote(poll, 1, 0)
+    assert await votes(setup.db) == []
+
+
+async def test_closing_early_moves_the_end(setup) -> None:
+    poll = await make_poll(setup)
+    setup.clock.now = NOW + timedelta(minutes=5)
+    await setup.cog.close_poll(poll.id)
+    assert setup.partial.edit.await_args.kwargs["embed"].timestamp == setup.clock.now

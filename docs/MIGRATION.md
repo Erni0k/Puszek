@@ -1,8 +1,7 @@
 # Migrating from MEE6 and Carl-bot
 
-Puszek takes over from MEE6 and Carl-bot one feature at a time, so there is never a
-moment without moderation or logs, and each step can be undone by turning the old bot's
-feature back on. Statbot stays (see [Statbot](#statbot)).
+Puszek takes over from MEE6 and Carl-bot one feature at a time, so the server always has
+moderation and logs. To undo a step, turn the old bot's feature back on. Statbot stays (see [Statbot](#statbot)).
 
 Deployment itself (Discord application, host, backups, alerts) is in
 [DEPLOYMENT.md](DEPLOYMENT.md).
@@ -85,8 +84,8 @@ A disabled module runs no commands, listeners or tasks, so the bot only reads an
 
 ### Stage 3: switch over feature by feature
 
-Switch each feature in this order, all on the same day. Turn it on in Puszek, turn it
-off in the old bot and check it. If something is wrong, turn it off in Puszek and back on
+Switch the features in this order. For each one, turn it on in Puszek, turn it off in the
+old bot and check it, all on the same day. If something is wrong, turn it off in Puszek and back on
 in the old bot, fix the problem and try again. Never leave both on, or members get two
 welcome messages, two punishments or two deleted-message entries.
 
@@ -103,15 +102,15 @@ welcome messages, two punishments or two deleted-message entries.
 
 When every checklist is done and a week has passed without going back:
 
-1. Kick MEE6 and Carl-bot (*Server Settings -> Integrations*, or right click on the bot
-   -> *Kick*). Their slash commands disappear with them.
+1. Kick MEE6 and Carl-bot (*Server Settings, Integrations*, or right click on the bot
+   and choose *Kick*). Their slash commands disappear with them.
 2. Delete their managed roles if Discord left them, and channel permission overwrites that
    name them.
 3. Delete leftovers: Carl-bot reaction role messages, the old mute role (after removing
    its channel overwrites), log channels nobody reads any more.
 4. In the MEE6 and Carl-bot dashboards, remove the server or ask for its data to be
    deleted, if the dashboard offers it.
-5. Check *Server Settings -> Integrations* and the audit log for webhooks or apps the old
+5. Check *Server Settings, Integrations* and the audit log for webhooks or apps the old
    bots left behind.
 
 ## Checklists
@@ -162,13 +161,13 @@ test. The README describes every option.
 
 | | |
 | --- | --- |
-| Puszek | `automod` module: spam, duplicates, emoji, caps, phishing, invites, compromised accounts, attachments, secrets. Banned words go into Discord AutoMod through `automod.native` (needs `--native-automod` in the invite) or are set up by hand in *Server Settings -> AutoMod*. `antiraid` for join spikes and anti-nuke. |
+| Puszek | `automod` module: spam, duplicates, emoji, caps, phishing, invites, compromised accounts, attachments, secrets. Banned words go into Discord AutoMod through `automod.native` (needs `--native-automod` in the invite) or are set up by hand in *Server Settings, AutoMod*. `antiraid` for join spikes and anti-nuke. |
 | Turn off | MEE6 *Moderator* auto-moderation; Carl-bot *Automod*. Keep Discord AutoMod rules: Puszek leaves rules it did not make alone. |
 | Test | With a non-staff account: spam a few messages, post an invite to another server, a phishing test domain from `automod.blocked_domains`, a `.exe` file and a fake token. Each is deleted once, with one entry in `mod_log`. |
 
 - [ ] Banned words from the inventory moved to `automod.native.blocked_words` or to Discord AutoMod
 - [ ] Exempt channels and roles moved (`automod.exempt_channels`; staff roles are always exempt)
-- [ ] Punishments compared: MEE6/Carl-bot actions vs Puszek timeouts and `moderation.escalation`
+- [ ] Punishments compared: MEE6 and Carl-bot actions with Puszek timeouts and `moderation.escalation`
 - [ ] Old automod off in both bots, the same day
 - [ ] `antiraid` on; `channels.alerts` set and the board role mentionable
 
@@ -214,21 +213,21 @@ What it needs:
 
 What to do:
 
-1. *Server Settings -> Roles -> Statbot*: remove everything except **View Channels**,
+1. *Server Settings, Roles, Statbot*: remove everything except **View Channels**,
    **Read Message History**, **Send Messages**, **Embed Links** and **Use Application
    Commands**. In particular remove **Administrator**, **Manage Server**, **Manage
    Roles**, **Manage Channels**, **Manage Webhooks**, **Mention @everyone** and every
-   moderation permission. If its invite asked for Administrator, this role edit fixes it;
-   re-inviting is not needed.
+   moderation permission. If its invite asked for Administrator, this role edit fixes it.
+   You do not need to invite it again.
 2. If you use stat counter channels, give Statbot **Manage Channels** only on those
-   channels (channel settings -> *Permissions* -> add Statbot), not on the role.
+   channels (channel settings, *Permissions*, add Statbot), not on the role.
 3. Hide channels whose activity should not be counted, or whose content it should not
    see: board, staff, log and ticket channels. Add Statbot to the channel or category
    permissions with **View Channel: denied**. Puszek's `puszek-logs` category and private
    ticket threads are already hidden from it, because Statbot's role is not allowed in
    them.
 4. Keep Statbot's role below Puszek and the staff roles, so it can never manage them.
-5. In *Server Settings -> Integrations -> Statbot*, limit who can use its commands if they
+5. In *Server Settings, Integrations, Statbot*, limit who can use its commands if they
    should be staff-only.
 6. In the Statbot dashboard, only board members should have access.
 
@@ -238,8 +237,8 @@ before granting them.
 ## Appendix A: Carl-bot reaction roles to role panels
 
 Carl-bot hands out roles when members react to a message. Puszek uses role panels with
-buttons or a select menu instead: no reactions to clean up, an ephemeral confirmation for
-every change and they keep working after restarts. Each Carl-bot reaction role message
+buttons or a select menu instead. Members get an ephemeral confirmation of every change, and
+panels keep working after restarts. Each Carl-bot reaction role message
 becomes one panel.
 
 ### 1. Write down what Carl-bot has
@@ -255,7 +254,7 @@ For every reaction role message (Carl-bot dashboard, section *Reaction Roles*), 
 Puszek refuses some roles that Carl-bot may have allowed:
 
 - roles at or above the bot's highest role: move Puszek's role above them in
-  *Server Settings -> Roles*;
+  *Server Settings, Roles*;
 - roles with Administrator, Manage Server, Manage Roles, Manage Channels, Ban Members,
   Kick Members, Manage Webhooks or other elevated permissions: such a role should never be
   self-assignable, so remove the permission or keep the role off the panel;
@@ -266,15 +265,15 @@ Puszek refuses some roles that Carl-bot may have allowed:
 
 | Carl-bot | Puszek |
 | --- | --- |
-| Reaction role message | `/roles panel create` + one `/roles panel add` per role |
-| Message text / embed | `title` and `description` of the panel (without a description the panel lists its roles) |
-| Emoji -> role | `/roles panel add panel role emoji:<emoji> label:<text>` |
+| Reaction role message | `/roles panel create`, then `/roles panel add` for each role |
+| Message text or embed | `title` and `description` of the panel (without a description the panel lists its roles) |
+| Emoji and role | `/roles panel add panel role emoji:<emoji> label:<text>` |
 | Normal mode (react to add, unreact to remove) | default: clicking toggles the role |
 | *Unique* mode (one role at a time) | `exclusive:True` |
 | Many roles on one message | `style:select` keeps it compact (up to 25 roles) |
 | Other modes (verify, reversed, binding, temporary, limits) | not supported; use onboarding for the rules role |
 
-Example: a Carl-bot message in `#roles` with 🔴 -> *CTF*, 🔵 -> *Web*, 🟢 -> *Forensics*:
+Example: a Carl-bot message in `#roles` with 🔴 for *CTF*, 🔵 for *Web* and 🟢 for *Forensics*:
 
 ```
 /roles panel create name:interests title:Pick your interests style:buttons
@@ -293,7 +292,7 @@ A *unique* message with year roles:
 /roles panel post panel:year channel:#roles
 ```
 
-Custom emojis must come from a server the bot is in; otherwise posting fails. Labels
+Custom emojis must come from a server the bot is in, or posting fails. Labels
 default to the role name.
 
 ### 4. Switch over
@@ -302,7 +301,7 @@ default to the role name.
    where each one is).
 2. Delete the Carl-bot reaction role messages, or turn off reaction roles in the Carl-bot
    dashboard, so members do not use both.
-3. Members keep the roles they already have; nothing needs to be reassigned.
+3. Members keep the roles they already have, so you do not reassign anything.
 
 ## Appendix B: MEE6 and Carl-bot welcome messages to onboarding
 

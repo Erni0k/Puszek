@@ -17,7 +17,8 @@ from bot.cogs.antiraid.detectors import (
     security_alert,
 )
 from bot.config import BotConfig
-from bot.core.errors import UserFacingError
+from bot.core.errors import CooldownActiveError, UserFacingError
+from bot.core.permissions import staff_checks
 
 NOW = datetime(2026, 12, 7, 3, 0, tzinfo=UTC)
 GUILD_ID = 42
@@ -59,6 +60,14 @@ def test_join_spike_needs_joins_inside_window() -> None:
         clock.now += 7  # 10 joins take 63 s
     detector.reset()
     assert detector.record(1, count=1, window=60) == [1]
+
+
+def test_rejoining_account_is_not_a_spike() -> None:
+    detector = JoinSpikeDetector(Clock())
+    for _ in range(50):
+        assert detector.record(1, count=3, window=60) is None
+    assert detector.record(2, count=3, window=60) is None
+    assert detector.record(3, count=3, window=60) == [1, 2, 3]
 
 
 def test_action_limiter() -> None:
@@ -426,6 +435,16 @@ async def test_anti_nuke_strips_roles_over_limit(setup) -> None:
     assert "1 roles could not be removed" in str(embed.fields[2].value)
 
 
+async def test_anti_nuke_counts_actions_run_through_the_bot(setup) -> None:
+    member = SimpleNamespace(id=7, bot=False, roles=[FakeRole(2, 1)], remove_roles=AsyncMock())
+    guild = guild_stub(get_member={7: member}.get)
+    for _ in range(2):
+        await setup.cog.on_staff_destructive_action(guild, member, "banned")  # type: ignore[arg-type]
+    member.remove_roles.assert_not_awaited()
+    await setup.cog.on_staff_destructive_action(guild, member, "banned")  # type: ignore[arg-type]
+    member.remove_roles.assert_awaited_once()
+
+
 async def test_anti_nuke_ignores_trusted(setup) -> None:
     guild = guild_stub(get_member=lambda _i: None, get_role=lambda _i: None)
     for actor in (OWNER_ID, BOT_ID, 55):
@@ -479,3 +498,12 @@ async def test_take_backup_and_plan(setup, tmp_path) -> None:
         await setup.cog.load_plan(other, name)
     with pytest.raises(UserFacingError):
         await setup.cog.load_plan(guild, "../../etc/passwd")
+
+
+async def test_manual_backups_are_rate_limited() -> None:
+    command = antiraid_cog.Antiraid.backup_create
+    (cooldown,) = [check for check in command.checks if check not in staff_checks(command)]
+    interaction = SimpleNamespace(user=SimpleNamespace(id=1))
+    assert await cooldown(interaction) and await cooldown(interaction)
+    with pytest.raises(CooldownActiveError):
+        await cooldown(interaction)

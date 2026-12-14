@@ -24,7 +24,7 @@ from bot.cogs.antiraid.detectors import (
     security_alert,
 )
 from bot.cogs.moderation import get_moderation
-from bot.core.cooldowns import CooldownView
+from bot.core.cooldowns import CooldownView, user_cooldown
 from bot.core.errors import UserFacingError, report_error
 from bot.core.permissions import StaffLevel, require_staff
 from bot.utils.embeds import (
@@ -226,6 +226,14 @@ class Antiraid(commands.Cog):
         if entry.action in DESTRUCTIVE_ACTIONS and actor_id is not None:
             await self.track_destructive(guild, actor_id, DESTRUCTIVE_ACTIONS[entry.action])
 
+    @commands.Cog.listener()
+    async def on_staff_destructive_action(
+        self, guild: discord.Guild, actor: discord.Member, label: str
+    ) -> None:
+        """Kicks and bans staff run through the bot, dispatched by the moderation service."""
+        if self.active(guild):
+            await self.track_destructive(guild, actor.id, label)
+
     async def track_destructive(self, guild: discord.Guild, actor_id: int, label: str) -> None:
         if is_trusted(
             actor_id,
@@ -303,6 +311,8 @@ class Antiraid(commands.Cog):
 
     @backup_group.command(name="create", description="Back up channels, roles and permissions now")
     @require_staff(StaffLevel.ADMIN)
+    # Only backup_keep files are kept: more manual backups would push out the daily ones.
+    @user_cooldown(2, 3600)
     async def backup_create(self, interaction: discord.Interaction) -> None:
         if interaction.guild is None:
             raise UserFacingError("This can only be used on the server.")
@@ -337,7 +347,9 @@ class Antiraid(commands.Cog):
     @app_commands.describe(name="Backup file")
     @app_commands.autocomplete(name=backup_autocomplete)
     @require_staff(StaffLevel.ADMIN)
-    async def backup_restore(self, interaction: discord.Interaction, name: str) -> None:
+    async def backup_restore(
+        self, interaction: discord.Interaction, name: app_commands.Range[str, 1, 100]
+    ) -> None:
         guild = self.require_owner(interaction)
         plan = await self.load_plan(guild, name)
         if plan.empty:

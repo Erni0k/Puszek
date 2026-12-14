@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import enum
 import logging
-import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -81,6 +80,13 @@ DM_VERBS = {
     Action.KICK: "kicked",
     Action.SOFTBAN: "kicked (and your recent messages were deleted)",
     Action.BAN: "banned",
+}
+
+# Actions reported to the anti-nuke limiter when a staff member runs them through the bot.
+DESTRUCTIVE_ACTIONS = {
+    Action.KICK: "member kicked with the bot",
+    Action.SOFTBAN: "member softbanned with the bot",
+    Action.BAN: "member banned with the bot",
 }
 
 # Permissions denied to locked roles by /lock and /lockdown.
@@ -300,14 +306,30 @@ class ModerationService:
         async with self.db() as session:
             return await session.get(ModCase, case_id)
 
-    async def edit_reason(self, case_id: int, reason: str, editor_id: int) -> ModCase:
+    async def edit_reason(
+        self, guild: discord.Guild, actor: discord.Member, case_id: int, reason: str
+    ) -> ModCase:
+        """Change the reason of a case and log it. Staff must not rewrite cases about
+        themselves or their superiors."""
         async with self.db() as session, session.begin():
             case = await session.get(ModCase, case_id)
             if case is None:
                 raise UserFacingError(f"Case #{case_id} does not exist.")
+            subject = guild.get_member(case.user_id) or discord.Object(id=case.user_id)
+            ensure_can_act_on(actor, subject, guild.me)
+            old_reason = case.reason
             case.reason = reason
-            case.edited_by = editor_id
+            case.edited_by = actor.id
             case.edited_at = self.clock()
+        await self.bot.modlog.send(
+            LogChannel.MOD,
+            title=f"Case #{case.id} edited",
+            fields=[
+                ("Editor", Trusted(actor.mention), True),
+                ("Old reason", old_reason, False),
+                ("New reason", reason, False),
+            ],
+        )
         return case
 
     async def _set_dm_sent(self, case: ModCase, value: bool) -> None:
@@ -426,8 +448,17 @@ class ModerationService:
                 raise
         if dm_sent is not None:
             await self._set_dm_sent(case, dm_sent)
+        self._report_destructive(guild, actor, action)
         await self.log_case(case, target)
         return ActionResult(case=case, dm_sent=dm_sent)
+
+    def _report_destructive(
+        self, guild: discord.Guild, actor: discord.Member, action: Action
+    ) -> None:
+        """Tell antiraid who is behind a kick or ban. In the audit log the bot is the actor,
+        and the bot is trusted, so staff could otherwise empty the server through it."""
+        if action in DESTRUCTIVE_ACTIONS and actor.id != guild.me.id:
+            self.bot.dispatch("staff_destructive_action", guild, actor, DESTRUCTIVE_ACTIONS[action])
 
     async def warn(
         self, guild: discord.Guild, actor: discord.Member, target: discord.Member, reason: str
@@ -437,6 +468,8 @@ class ModerationService:
         result.escalation, result.escalation_error = await self._escalate(
             guild, target, result.case
         )
+        if result.escalation is not None:
+            self._report_destructive(guild, actor, Action(result.escalation.case.action))
         return result
 
     async def _escalate(
@@ -590,6 +623,7 @@ class ModerationService:
     async def unban(
         self, guild: discord.Guild, actor: discord.Member, user: discord.abc.User, reason: str
     ) -> ActionResult:
+        ensure_can_act_on(actor, user, guild.me)
         try:
             await guild.fetch_ban(user)
         except discord.NotFound:
@@ -605,6 +639,7 @@ class ModerationService:
         self, guild: discord.Guild, actor: discord.Member, user: discord.abc.User, text: str
     ) -> ActionResult:
         """A staff-only note: stored as a case, logged, never sent to the user."""
+        ensure_can_act_on(actor, user, guild.me)
         return await self._run(guild, actor, user, Action.NOTE, text, dm=False)
 
     # --- temporary bans ------------------------------------------------------------------
@@ -920,44 +955,3 @@ class ModerationService:
             ],
         )
         return result
-
-
-# --- purge -------------------------------------------------------------------------------
-
-LINK_RE = re.compile(r"https?://\S|discord(?:app)?\.(?:gg|com/invite)/\S", re.IGNORECASE)
-
-
-@dataclass(frozen=True)
-class PurgeFilter:
-    user_id: int | None = None
-    bots: bool = False
-    links: bool = False
-    attachments: bool = False
-
-    @property
-    def active(self) -> bool:
-        return self.user_id is not None or self.bots or self.links or self.attachments
-
-    def matches(self, message: discord.Message) -> bool:
-        """Whether ``message`` should be deleted. Pinned messages are always kept."""
-        if message.pinned:
-            return False
-        if self.user_id is not None and message.author.id != self.user_id:
-            return False
-        if self.bots and not message.author.bot:
-            return False
-        if self.links and not LINK_RE.search(message.content or ""):
-            return False
-        return not (self.attachments and not message.attachments)
-
-    def describe(self) -> str:
-        parts = []
-        if self.user_id is not None:
-            parts.append(f"author <@{self.user_id}>")
-        if self.bots:
-            parts.append("bots")
-        if self.links:
-            parts.append("links")
-        if self.attachments:
-            parts.append("attachments")
-        return ", ".join(parts) or "none"

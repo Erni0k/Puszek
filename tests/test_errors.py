@@ -179,3 +179,13 @@ async def test_modlog_swallows_http_errors() -> None:
     channel = make_text_channel()
     channel.send.side_effect = discord.Forbidden(MagicMock(status=403), "no")
     assert await make_modlog(channel).send(LogChannel.SERVER, title="x") is None
+
+
+async def test_error_posts_are_limited() -> None:
+    channel = make_text_channel()
+    modlog = make_modlog(channel)
+    for _ in range(30):
+        await modlog.send(LogChannel.BOT_ERRORS, title="Unhandled error")
+    assert channel.send.await_count == 10
+    await modlog.send(LogChannel.MOD, title="Case")
+    assert channel.send.await_count == 11

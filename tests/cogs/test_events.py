@@ -22,17 +22,20 @@ from bot.cogs.events.logic import (
     custom_id,
     due_reminder,
     event_embed,
+    list_line,
     next_occurrence,
     parse_custom_id,
     phase,
     reminder_flags,
     reminders_passed,
     validate_times,
+    where_text,
 )
 from bot.cogs.events.models import ClubEvent, EventAttendance, EventSignup, EventStatus
 from bot.cogs.events.views import CHECKIN, SIGNUP, EventButton, build_event_view
 from bot.config import BotConfig
 from bot.core.errors import MissingStaffLevelError, UserFacingError
+from bot.core.permissions import StaffCheck, StaffLevel, staff_checks
 from bot.db.base import Base, create_engine, create_session_factory
 from bot.utils.time import format_local, parse_local_datetime
 
@@ -508,12 +511,42 @@ async def test_export_requires_admin(setup) -> None:
     member.id = 7
     member.guild = SimpleNamespace(owner_id=1)
     member.roles = [SimpleNamespace(id=moderator_role)]
-    interaction = SimpleNamespace(client=setup.bot, guild=SimpleNamespace(id=GUILD_ID), user=member)
+    interaction = SimpleNamespace(client=setup.bot, guild_id=GUILD_ID, user=member)
     (check,) = Events.export.checks
     with pytest.raises(MissingStaffLevelError):
         await check(interaction)
+    for command in (Events.create, Events.list_, Events.cancel):
+        assert staff_checks(command) == [StaffCheck(StaffLevel.MODERATOR)]
     (create_check,) = Events.create.checks
     assert await create_check(interaction)
+
+
+def test_announcement_channel_needs_the_actors_permission(setup) -> None:
+    actor = setup.members[1]
+    allowed = {id(actor): discord.Permissions.none()}
+    setup.channel.guild = setup.guild
+    setup.channel.permissions_for.side_effect = lambda who: allowed.get(
+        id(who), discord.Permissions.all()
+    )
+    with pytest.raises(UserFacingError, match="yourself"):
+        setup.cog.announcement_channel(setup.guild, actor, setup.channel)
+    allowed.clear()
+    assert setup.cog.announcement_channel(setup.guild, actor, setup.channel) is setup.channel
+
+
+@pytest.mark.parametrize(
+    ("typed", "found"), [("#1", [1]), ("work", [1]), ("9" * 100, []), ("\u00b2", [])]
+)
+async def test_event_autocomplete_accepts_any_text(setup, typed, found) -> None:
+    await add_event(setup.db)
+    choices = await setup.cog.event_autocomplete(MagicMock(), typed)
+    assert [c.value for c in choices] == found
+
+
+def test_event_text_cannot_mention() -> None:
+    event = ClubEvent(id=1, title="<@&5> @everyone **x**", location="<#6> @here", start_at=START)
+    for text in (list_line(event), where_text(event)):
+        assert not any(raw in text for raw in ("<@", "<#", "@everyone", "@here", "**x"))
 
 
 def test_create_events_permission_is_enough() -> None:

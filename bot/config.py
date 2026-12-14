@@ -511,11 +511,16 @@ class TicketsConfig(_Strict):
     archive_channel: PositiveInt | None = None
     # Anonymous violation reports are posted here (board only)
     reports_channel: PositiveInt | None = None
+    # Tickets one person can open within the window, closed ones included
+    open_limit: int = Field(default=5, ge=1, le=100)
+    open_window_hours: int = Field(default=24, ge=1, le=720)
     # Anonymous reports per person within the window
     anonymous_limit: int = Field(default=3, ge=1, le=50)
     anonymous_window_hours: int = Field(default=24, ge=1, le=720)
     # Messages included in a transcript (the oldest ones)
     transcript_message_limit: int = Field(default=2000, ge=10, le=10_000)
+    # Transcripts of tickets closed longer ago than this are deleted from the database
+    transcript_retention_days: int = Field(default=365, ge=1, le=3650)
 
 
 def _check_https_url(value: str) -> str:

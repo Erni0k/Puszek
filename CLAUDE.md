@@ -37,6 +37,7 @@ bot/
   core/permissions.py  staff levels, require_staff, can_act_on
   core/required_permissions.py  Discord permissions the bot is invited with, per module
   core/cooldowns.py per-user rate limits, CooldownView base class
+  core/clicks.py    database transaction for buttons that add one row per user
   core/errors.py    error types and the global error handler
   core/modlog.py    ModLog: posting to log channels
   core/http.py      shared HTTPS client with domain allowlist
@@ -49,12 +50,14 @@ bot/
   db/migrations/    Alembic environment; all revisions in versions/
   tools/            command-line tools: invite (invite link), bootstrap (log channels, roles)
   utils/            shared helpers (embeds.py: house-style embeds with escaping;
-                    secrets.py: secret detection and redaction)
+                    secrets.py: secret detection and redaction;
+                    coalesce.py: merging bursts of message refreshes)
 tests/              pytest; cog tests in tests/cogs/, saved responses in tests/fixtures/
 backup/             backup container (SQLite copy, age encryption, rclone upload)
 docs/SPEC.md        module list and priorities
 docs/DEPLOYMENT.md  deployment, backups, updates, token rotation
 docs/MIGRATION.md   moving over from MEE6 and Carl-bot
+docs/SECURITY-REVIEW.md  security findings, accepted risks, pentest checklist
 ```
 
 ## Commands
@@ -105,7 +108,10 @@ exposes them.
   `default_permissions` on a command only hides it in the UI; never rely on it.
   Before acting on a member (warn, timeout, kick, ban, role change) call
   `ensure_can_act_on(actor, target)` (raises a user-facing error) or `can_act_on(...)`.
-  Before configuring a role the bot will hand out, check `role_assignment_problem(...)`.
+  Before configuring a role the bot will hand out, check `role_assignment_problem(...)`. Check
+  `bot_role_problem(...)` again each time the bot hands it out. Both take the role IDs to
+  refuse: `staff_role_ids(roles)` for the member and newcomer roles, `reserved_role_ids(bot)`
+  for all others.
 - **Errors.** Raise `UserFacingError("Short message.")` for expected failures; the user
   gets it as an ephemeral reply. Let unexpected exceptions propagate: the global handler
   replies with a generic message and an error ID, logs the traceback and posts type and
@@ -117,8 +123,9 @@ exposes them.
   (`cooldowns.command_*`). Add `@user_cooldown(rate, per)` for expensive commands. Every
   `discord.ui.View` must subclass `CooldownView` (per-user button limit, module state
   check and the global error handler); call `super().interaction_check()` if you
-  override it. Every `discord.ui.Modal` subclasses `ModuleModal` (home guild and module
-  state checks, global error handler) on the same terms.
+  override it. Every `discord.ui.Modal` subclasses `ModuleModal` (the same checks and
+  error handler) on the same terms. Autocomplete has its own limit and is off for users who
+  may not run the command.
 - **Module state.** Commands of a disabled module are blocked by the tree. Event
   listeners are not: start each listener with
   `if not self.bot.modules.is_enabled_for(self): return`.
@@ -139,7 +146,8 @@ exposes them.
   README. Handle `HttpError`, `TimeoutError` and `aiohttp.ClientError`.
 - **Database.** Use `async with self.bot.db() as session:` with ORM queries. Core tables
   (`core_settings`, `core_module_state`) belong to the core; do not write to them
-  directly, use `settings_store` and `modules`.
+  directly, use `settings_store` and `modules`. A button that adds one row per user uses
+  `click_transaction(self.bot.db)` from `bot.core.clicks`, which answers double clicks.
 
 ## Security notes
 
@@ -149,3 +157,9 @@ exposes them.
 - Never log the token or print `Settings`; validation errors are reported without input
   values.
 - Treat all user input (message content, URLs, feed data) as untrusted.
+- Before the bot posts text written by a member outside an embed-only staff channel, run
+  `get_automod(bot).ensure_postable(text)`: automod skips the bot's own messages.
+- Do not copy ticket content to other channels; check `is_ticket_place` from
+  `bot.cogs.tickets.logic`.
+- `tests/test_security.py` checks these rules. A new command that any member may use must be
+  added to `PUBLIC_COMMANDS` there.

@@ -8,7 +8,8 @@ is never relied on.
 from __future__ import annotations
 
 import enum
-from collections.abc import Callable
+from collections.abc import Callable, Collection
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import discord
@@ -29,6 +30,8 @@ class StaffLevel(enum.IntEnum):
     ADMIN = 2
 
 
+RESERVED_ROLE_MESSAGE = "This role is reserved for staff or onboarding and cannot be used here."
+
 # Permissions that make a role privileged. Such roles cannot be configured as e.g. the
 # member role, since that would hand them out to everyone.
 ELEVATED_PERMISSIONS = discord.Permissions(
@@ -47,6 +50,10 @@ ELEVATED_PERMISSIONS = discord.Permissions(
     moderate_members=True,
     mention_everyone=True,
     view_audit_log=True,
+    view_guild_insights=True,
+    mute_members=True,
+    deafen_members=True,
+    move_members=True,
 )
 
 
@@ -62,23 +69,35 @@ def staff_level(member: discord.Member, roles: RolesConfig) -> StaffLevel:
     return StaffLevel.NONE
 
 
-def require_staff(level: StaffLevel) -> Callable[[T], T]:
-    """App command check: the user needs at least ``level`` in the home guild."""
+@dataclass(frozen=True, slots=True)
+class StaffCheck:
+    """The check :func:`require_staff` adds. A class, so the level can be read back."""
 
-    async def predicate(interaction: discord.Interaction[Any]) -> bool:
+    level: StaffLevel
+
+    def passes(self, interaction: discord.Interaction[Any]) -> bool:
         bot: PuszekBot = interaction.client  # type: ignore[assignment]
         member = interaction.user
-        if (
-            interaction.guild is None
-            or interaction.guild.id != bot.home_guild_id
-            or not isinstance(member, discord.Member)
-        ):
-            raise MissingStaffLevelError(level)
-        if staff_level(member, bot.config.roles) < level:
-            raise MissingStaffLevelError(level)
+        return (
+            interaction.guild_id == bot.home_guild_id
+            and isinstance(member, discord.Member)
+            and staff_level(member, bot.config.roles) >= self.level
+        )
+
+    async def __call__(self, interaction: discord.Interaction[Any]) -> bool:
+        if not self.passes(interaction):
+            raise MissingStaffLevelError(self.level)
         return True
 
-    return app_commands.check(predicate)
+
+def require_staff(level: StaffLevel) -> Callable[[T], T]:
+    """App command check: the user needs at least ``level`` in the home guild."""
+    return app_commands.check(StaffCheck(level))
+
+
+def staff_checks(command: Any) -> list[StaffCheck]:
+    """The :func:`require_staff` checks on ``command``."""
+    return [check for check in getattr(command, "checks", ()) if isinstance(check, StaffCheck)]
 
 
 def _is_owner(member: discord.Member) -> bool:
@@ -86,13 +105,13 @@ def _is_owner(member: discord.Member) -> bool:
 
 
 def action_problem(
-    actor: discord.Member, target: discord.Member | discord.User, bot_member: discord.Member
+    actor: discord.Member, target: discord.abc.Snowflake, bot_member: discord.Member
 ) -> str | None:
     """Why ``actor`` may not act on ``target``, or ``None`` if they may.
 
     Rules: nobody acts on themselves, the bot or the server owner; the actor (unless
     they are the owner) and the bot must both have a higher top role than the target.
-    A ``User`` that is not a guild member has no roles, so only identity rules apply.
+    A target that is not a guild member has no roles, so only identity rules apply.
     """
     if target.id == actor.id:
         return "You cannot do this to yourself."
@@ -111,7 +130,7 @@ def action_problem(
 
 def can_act_on(
     actor: discord.Member,
-    target: discord.Member | discord.User,
+    target: discord.abc.Snowflake,
     bot_member: discord.Member | None = None,
 ) -> bool:
     """Whether ``actor`` may take a moderation action against ``target``.
@@ -124,7 +143,7 @@ def can_act_on(
 
 def ensure_can_act_on(
     actor: discord.Member,
-    target: discord.Member | discord.User,
+    target: discord.abc.Snowflake,
     bot_member: discord.Member | None = None,
 ) -> None:
     """Like :func:`can_act_on` but raises :class:`UserFacingError` with the reason."""
@@ -134,14 +153,19 @@ def ensure_can_act_on(
         raise UserFacingError(problem)
 
 
-def bot_role_problem(role: discord.Role, bot_member: discord.Member) -> str | None:
+def bot_role_problem(
+    role: discord.Role, bot_member: discord.Member, reserved: Collection[int]
+) -> str | None:
     """Why the bot may not hand out ``role`` on its own, or ``None``.
 
-    Checked when a member asks for a role (panels, onboarding): ``@everyone``, managed
+    Checked when a member asks for a role (panels, onboarding): ``reserved`` roles
+    (:func:`staff_role_ids` or :func:`reserved_role_ids`), ``@everyone``, managed
     (integration) roles, roles with elevated permissions and roles at or above the
     bot's highest role are refused. Permissions can change after a role was configured,
     so callers check again on every assignment.
     """
+    if role.id in reserved:
+        return RESERVED_ROLE_MESSAGE
     if role.is_default():
         return "@everyone cannot be used here."
     if role.managed:
@@ -154,27 +178,33 @@ def bot_role_problem(role: discord.Role, bot_member: discord.Member) -> str | No
 
 
 def role_assignment_problem(
-    role: discord.Role, actor: discord.Member, bot_member: discord.Member
+    role: discord.Role,
+    actor: discord.Member,
+    bot_member: discord.Member,
+    reserved: Collection[int],
 ) -> str | None:
     """Why ``role`` may not be configured for the bot to hand out, or ``None``.
 
     Like :func:`bot_role_problem`, plus the role must be below the actor's own highest
     role (unless the actor is the server owner).
     """
-    if role.is_default() or role.managed or role.permissions.value & ELEVATED_PERMISSIONS.value:
-        return bot_role_problem(role, bot_member)
-    if not _is_owner(actor) and role >= actor.top_role:
+    problem = bot_role_problem(role, bot_member, reserved)
+    if problem is None and not _is_owner(actor) and role >= actor.top_role:
         return "The role must be below your highest role."
-    return bot_role_problem(role, bot_member)
+    return problem
+
+
+def staff_role_ids(roles: RolesConfig) -> set[int]:
+    """Roles that grant a staff level. The bot must never hand them out: staff levels come
+    from role IDs, so a staff role is privileged even without Discord permissions."""
+    return {*roles.board, *roles.moderators}
 
 
 def reserved_role_ids(bot: PuszekBot) -> set[int]:
     """Roles that must never be self-assignable: staff roles, the member role and the
-    newcomer (quarantine) role. Staff levels come from role IDs, so handing out a staff
-    role would grant staff commands; the other two would bypass onboarding.
+    newcomer (quarantine) role. The last two would bypass onboarding.
     """
-    roles = bot.config.roles
-    ids = {*roles.board, *roles.moderators}
+    ids = staff_role_ids(bot.config.roles)
     for key in ("roles.member", "roles.newcomer"):
         value = bot.settings_store.get(key)
         if value is not None:

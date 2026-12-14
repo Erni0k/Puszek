@@ -22,7 +22,8 @@ from bot.core.errors import InvalidInputError
 MAX_KEY_LENGTH = 512
 SUMMARY_LENGTH = 300
 
-_TAG_RE = re.compile(r"<[^>]*>")
+# "<" ends a match too, so a long run of "<" is scanned once, not once per character.
+_TAG_RE = re.compile(r"<[^<>]*>")
 _SPACE_RE = re.compile(r"\s+")
 _CVE_RE = re.compile(r"CVE-(\d{4})-(\d{4,7})", re.IGNORECASE)
 

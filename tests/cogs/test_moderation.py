@@ -12,11 +12,11 @@ from sqlalchemy import func, select
 
 from bot.cogs.moderation.cog import Moderation, parse_duration_option, summarize
 from bot.cogs.moderation.models import ModCase, SavedOverwrite, TempBan
+from bot.cogs.moderation.purge import PurgeFilter
 from bot.cogs.moderation.service import (
     LOCK_PERMISSIONS,
     Action,
     ModerationService,
-    PurgeFilter,
     audit_reason,
     escalation_step,
     is_own_ban,
@@ -25,6 +25,7 @@ from bot.cogs.moderation.service import (
 )
 from bot.config import BotConfig, EscalationStep, ModerationConfig, load_bot_config
 from bot.core.errors import MissingStaffLevelError, UserFacingError
+from bot.core.permissions import staff_checks
 from bot.db.base import Base, create_engine, create_session_factory
 from bot.utils.time import parse_duration
 
@@ -91,6 +92,7 @@ def bot(db) -> SimpleNamespace:
         config=config,
         home_guild_id=GUILD_ID,
         modlog=SimpleNamespace(send=AsyncMock()),
+        dispatch=MagicMock(),
         settings_store=SimpleNamespace(get=lambda key: None),
         modules=SimpleNamespace(is_enabled_for=lambda obj: True),
     )
@@ -203,6 +205,7 @@ def interaction_for(user, guild) -> SimpleNamespace:
     return SimpleNamespace(
         user=user,
         guild=guild,
+        guild_id=guild.id,
         client=SimpleNamespace(
             home_guild_id=GUILD_ID,
             config=BotConfig.model_validate(
@@ -253,10 +256,8 @@ async def test_case_subcommands_require_moderator(guild) -> None:
 
 
 async def _run_checks(command, interaction) -> bool:
-    for check in command.checks:
-        if getattr(check, "__qualname__", "").startswith("require_staff"):
-            return await check(interaction)
-    raise AssertionError(f"/{command.name} has no require_staff check")
+    (check,) = staff_checks(command)
+    return await check(interaction)
 
 
 async def test_cannot_warn_higher_or_equal_role(service, guild, mod) -> None:
@@ -388,14 +389,44 @@ async def test_case_edit_and_history(service, guild, mod, target) -> None:
     assert note.dm_sent is None
     target.send.assert_awaited_once()  # only the warning was sent
 
-    edited = await service.edit_reason(1, "first (edited)", mod.id)
+    edited = await service.edit_reason(guild, mod, 1, "first (edited)")
     assert edited.reason == "first (edited)" and edited.edited_by == mod.id
     with pytest.raises(UserFacingError, match="does not exist"):
-        await service.edit_reason(99, "x", mod.id)
+        await service.edit_reason(guild, mod, 99, "x")
 
     cases = await service.cases_for(target.id)
     assert [c.action for c in cases] == ["note", "warn"]
     assert await service.action_counts(target.id) == {"note": 1, "warn": 1}
+
+
+async def test_notes_and_unbans_check_the_target(service, guild, mod) -> None:
+    senior = make_member(21, 30, guild)
+    with pytest.raises(UserFacingError, match="highest role"):
+        await service.note(guild, mod, senior, "x")
+    with pytest.raises(UserFacingError, match="yourself"):
+        await service.note(guild, mod, mod, "x")
+    with pytest.raises(UserFacingError, match="yourself"):
+        await service.unban(guild, mod, mod, "x")
+    assert await count_rows(service.db, ModCase) == 0
+
+
+async def test_cannot_edit_own_or_senior_case(service, guild, mod, target) -> None:
+    senior = make_member(21, 30, guild)
+    owner = make_member(OWNER_ID, 100, guild)
+    guild.get_member.side_effect = {m.id: m for m in (mod, senior)}.get
+    await service.warn(guild, owner, mod, "about the moderator")
+    await service.warn(guild, owner, senior, "about a senior")
+    await service.warn(guild, mod, target, "left the server since")
+    with pytest.raises(UserFacingError, match="yourself"):
+        await service.edit_reason(guild, mod, 1, "nothing happened")
+    with pytest.raises(UserFacingError, match="highest role"):
+        await service.edit_reason(guild, mod, 2, "nothing happened")
+    await service.edit_reason(guild, mod, 3, "clearer reason")
+    assert [c.reason for c in await all_cases(service.db)] == [
+        "about the moderator",
+        "about a senior",
+        "clearer reason",
+    ]
 
 
 # --- escalation --------------------------------------------------------------------------
@@ -425,6 +456,32 @@ async def test_fifth_warning_kicks(service, guild, mod, target) -> None:
         "kick",
     ]
     target.kick.assert_awaited_once()
+
+
+async def test_destructive_actions_are_reported_with_the_real_actor(
+    service, bot, guild, mod, target
+) -> None:
+    await service.note(guild, mod, target, "x")
+    await service.timeout(guild, mod, target, timedelta(hours=1), "x")
+    bot.dispatch.assert_not_called()
+    await service.kick(guild, mod, target, "x")
+    await service.ban(guild, mod, target, "x")
+    await service.softban(guild, mod, target, "x")
+    assert [c.args[0] for c in bot.dispatch.call_args_list] == ["staff_destructive_action"] * 3
+    assert all(c.args[2] is mod for c in bot.dispatch.call_args_list)
+
+    bot.dispatch.reset_mock()
+    await service.kick(guild, guild.me, target, "automod")  # the bot on its own
+    bot.dispatch.assert_not_called()
+
+
+async def test_warn_escalation_counts_against_the_moderator(
+    service, bot, guild, mod, target
+) -> None:
+    for _ in range(5):
+        await service.warn(guild, mod, target, "x")  # the fifth warning kicks
+    bot.dispatch.assert_called_once()
+    assert bot.dispatch.call_args.args[2] is mod
 
 
 async def test_old_warnings_do_not_count(service, guild, mod, target, clock) -> None:
@@ -832,6 +889,42 @@ def test_purge_filter() -> None:
     combined = PurgeFilter(user_id=1, links=True)
     assert combined.matches(link) and not combined.matches(plain)
     assert combined.describe() == "author <@1>, links"
+
+
+@pytest.mark.parametrize(
+    ("channel_id", "parent_id", "allowed"),
+    [(800, None, False), (801, None, False), (802, 800, False), (802, 1, True), (802, None, True)],
+)
+async def test_purge_keeps_the_audit_trail(bot, guild, mod, channel_id, parent_id, allowed) -> None:
+    bot.settings_store = SimpleNamespace(get={"channels.mod_log": 800}.get)
+    bot.config = BotConfig.model_validate({"tickets": {"archive_channel": 801}})
+    cog = Moderation(bot)
+    channel = MagicMock(spec=discord.TextChannel if parent_id is None else discord.Thread)
+    channel.id, channel.parent_id = channel_id, parent_id
+    channel.purge = AsyncMock(return_value=[])
+    interaction = MagicMock(guild=guild, user=mod, channel=channel)
+    interaction.response.defer = interaction.followup.send = AsyncMock()
+    if allowed:
+        await cog.purge.callback(cog, interaction, 10)
+        channel.purge.assert_awaited_once()
+    else:
+        with pytest.raises(UserFacingError, match="log channels"):
+            await cog.purge.callback(cog, interaction, 10)
+        channel.purge.assert_not_awaited()
+
+
+@pytest.mark.parametrize("name", ["slowmode", "lock", "unlock"])
+async def test_channel_commands_need_a_visible_channel(bot, guild, mod, name) -> None:
+    cog = Moderation(bot)
+    channel = MagicMock(spec=discord.TextChannel)
+    channel.permissions_for.return_value = discord.Permissions.none()
+    channel.edit = AsyncMock()
+    interaction = MagicMock(guild=guild, user=mod)
+    interaction.response.defer = AsyncMock()
+    with pytest.raises(UserFacingError, match="cannot see"):
+        await getattr(cog, name).callback(cog, interaction, 5, channel=channel)
+    channel.edit.assert_not_awaited()
+    channel.permissions_for.assert_called_with(mod)
 
 
 # --- service access ----------------------------------------------------------------------

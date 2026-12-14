@@ -12,12 +12,12 @@ from discord.ext import commands, tasks
 from sqlalchemy import delete
 
 from bot.cogs.moderation.models import TempBan
+from bot.cogs.moderation.purge import PurgeFilter, protected_channel_ids
 from bot.cogs.moderation.service import (
     ACTION_COLOURS,
     ActionResult,
     LockResult,
     ModerationService,
-    PurgeFilter,
     as_utc,
     case_fields,
     case_title,
@@ -104,6 +104,14 @@ class Moderation(commands.Cog):
         if guild is None or not isinstance(actor, discord.Member):
             raise UserFacingError("This can only be used on the server.")
         return guild, actor
+
+    @staticmethod
+    def require_visible(
+        channel: discord.abc.GuildChannel | discord.Thread, actor: discord.Member
+    ) -> None:
+        """Staff can only change channels they can see, e.g. no board channels by ID."""
+        if not channel.permissions_for(actor).view_channel:
+            raise UserFacingError("You cannot see that channel.")
 
     @staticmethod
     async def reply(interaction: discord.Interaction, text: str) -> None:
@@ -318,21 +326,8 @@ class Moderation(commands.Cog):
         number: app_commands.Range[int, 1],
         reason: Reason,
     ) -> None:
-        _, actor = self.context(interaction)
-        case = await self.service.get_case(number)
-        if case is None:
-            raise UserFacingError(f"Case #{number} does not exist.")
-        old_reason = case.reason
-        case = await self.service.edit_reason(number, reason, actor.id)
-        await self.bot.modlog.send(
-            LogChannel.MOD,
-            title=f"Case #{case.id} edited",
-            fields=[
-                ("Editor", Trusted(actor.mention), True),
-                ("Old reason", old_reason, False),
-                ("New reason", reason, False),
-            ],
-        )
+        guild, actor = self.context(interaction)
+        case = await self.service.edit_reason(guild, actor, number, reason)
         await self.reply(interaction, f"Updated the reason of case #{case.id}.")
 
     @app_commands.command(name="history", description="Show a user's moderation history")
@@ -406,6 +401,9 @@ class Moderation(commands.Cog):
         channel = interaction.channel
         if not isinstance(channel, discord.TextChannel | discord.VoiceChannel | discord.Thread):
             raise UserFacingError("Messages cannot be purged in this channel.")
+        parent_id = channel.parent_id if isinstance(channel, discord.Thread) else None
+        if {channel.id, parent_id} & protected_channel_ids(self.bot):
+            raise UserFacingError("Messages in log channels cannot be purged.")
         flt = PurgeFilter(
             user_id=user.id if user else None, bots=bots, links=links, attachments=attachments
         )
@@ -459,6 +457,7 @@ class Moderation(commands.Cog):
             discord.TextChannel | discord.VoiceChannel | discord.ForumChannel | discord.Thread,
         ):
             raise UserFacingError("Slowmode cannot be set for this channel.")
+        self.require_visible(target, actor)
         await target.edit(slowmode_delay=seconds, reason=f"Slowmode by {actor}")
         state = f"{seconds}s" if seconds else "off"
         await self.bot.modlog.send(
@@ -489,6 +488,7 @@ class Moderation(commands.Cog):
             target, discord.TextChannel | discord.VoiceChannel | discord.ForumChannel
         ):
             raise UserFacingError("Only text, voice and forum channels can be locked.")
+        self.require_visible(target, actor)
         await interaction.response.defer(ephemeral=True)
         await self.service.lock_channel(target, actor, reason)
         await self.reply(interaction, f"Locked <#{target.id}>.")
@@ -510,6 +510,7 @@ class Moderation(commands.Cog):
             target, discord.TextChannel | discord.VoiceChannel | discord.ForumChannel
         ):
             raise UserFacingError("Only text, voice and forum channels can be unlocked.")
+        self.require_visible(target, actor)
         await interaction.response.defer(ephemeral=True)
         await self.service.unlock_channel(target, actor, reason)
         await self.reply(interaction, f"Unlocked <#{target.id}>.")

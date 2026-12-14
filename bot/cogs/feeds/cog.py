@@ -151,14 +151,15 @@ class Feeds(commands.Cog):
     async def fetch_feed(self, url: str) -> list[FeedEntry]:
         body = await self.fetch(url, FEED_MAX_BYTES)
         try:
-            return parse_feed(body)
+            # In a thread: a large feed takes long enough to stall the gateway.
+            return await asyncio.to_thread(parse_feed, body)
         except ValueError as exc:
             raise FetchError("invalid feed") from exc
 
     async def fetch_kev(self, url: str) -> list[KevEntry]:
         body = await self.fetch(url, self.bot.config.http.max_response_bytes)
         try:
-            return parse_kev(json.loads(body))
+            return await asyncio.to_thread(lambda: parse_kev(json.loads(body)))
         except ValueError as exc:
             raise FetchError("invalid KEV catalog") from exc
 

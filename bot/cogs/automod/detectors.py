@@ -12,7 +12,7 @@ import unicodedata
 from collections import deque
 from collections.abc import Callable, Collection, Hashable, Iterable
 from dataclasses import dataclass, field
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 Clock = Callable[[], float]
 
@@ -67,15 +67,18 @@ def is_caps_spam(text: str, *, min_letters: int, percent: int) -> bool:
 # --- links -------------------------------------------------------------------------------
 
 # Explicit links (any scheme Discord renders) and bare ``domain.tld/...`` mentions.
-_URL = re.compile(r"(?i)\b(?:https?://|www\.)[^\s<>\"'`|]+")
+_URL = re.compile(r"(?i)(?:https?://|\bwww\.)[^\s<>\"'`|]+")
+# ASCII characters that end a host: markdown around a link sticks to it, as in
+# ``[text](https://host)`` or ``**https://host**``.
+_HOST_END = re.compile(r"[^\w.\-\x80-\U0010ffff]", re.ASCII)
 _BARE_DOMAIN = re.compile(
     r"(?i)(?<![\w@.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})(?![\w-]|\.[a-z0-9])"
 )
 _HOST_RE = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$")
 _INVITE = re.compile(
     r"(?i)(?:https?://)?(?:www\.)?"
-    r"(?:discord(?:app)?\.com/invite|discord\.gg|discord\.me|discord\.io|dsc\.gg)"
-    r"\s*/\s*([A-Za-z0-9-]{2,32})"
+    r"(?:discord(?:app)?\.com/[/.]*invite|discord\.gg|discord\.me|discord\.io|dsc\.gg)"
+    r"\s*/[\s/.]*([A-Za-z0-9-]{2,32})"
 )
 # File-like bare words that are not domains ("readme.md", "main.py").
 _NOT_TLDS = frozenset({"py", "md", "txt", "js", "ts", "json", "yaml", "yml", "exe", "png", "jpg"})
@@ -93,6 +96,22 @@ def normalize_domain(host: str) -> str | None:
     return host if _HOST_RE.fullmatch(host) else None
 
 
+def link_domain(url: str) -> str | None:
+    """The domain a browser would open for ``url``, or ``None`` if there is none.
+
+    Follows browsers where they are more lenient than ``urlsplit``: a backslash is a
+    slash, the host may be percent-encoded and subdomains may contain underscores.
+    """
+    try:
+        host = urlsplit(url.replace("\\", "/")).hostname
+    except ValueError:
+        return None
+    host = _HOST_END.split(unquote(host or ""), maxsplit=1)[0].strip("_.-")
+    while host and (domain := normalize_domain(host)) is None:
+        host = host.partition(".")[2]
+    return domain if host else None
+
+
 def extract_domains(text: str) -> set[str]:
     """Domains of links in ``text`` (explicit URLs and bare ``domain.tld`` words)."""
     domains: set[str] = set()
@@ -100,11 +119,7 @@ def extract_domains(text: str) -> set[str]:
         raw = match.group()
         if raw.lower().startswith("www."):
             raw = f"http://{raw}"
-        try:
-            host = urlsplit(raw).hostname
-        except ValueError:
-            continue
-        if host and (domain := normalize_domain(host)):
+        if domain := link_domain(raw):
             domains.add(domain)
     for match in _BARE_DOMAIN.finditer(_URL.sub(" ", text)):
         domain = normalize_domain(match.group(1))
@@ -114,7 +129,7 @@ def extract_domains(text: str) -> set[str]:
 
 
 def has_link(text: str) -> bool:
-    return bool(extract_domains(text)) or bool(_INVITE.search(text))
+    return bool(extract_domains(text)) or bool(extract_invites(text))
 
 
 def domain_candidates(domain: str) -> list[str]:
@@ -166,6 +181,7 @@ def parse_domain_list(body: str) -> set[str]:
 
 def extract_invites(text: str) -> list[str]:
     """Invite codes in ``text``, in order and without repeats."""
+    text = unquote(text).replace("\\", "/")
     return list(dict.fromkeys(m.group(1) for m in _INVITE.finditer(text)))
 
 

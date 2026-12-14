@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -8,9 +9,10 @@ import pytest
 
 from bot.cogs.automod import cog as automod_cog
 from bot.cogs.automod import detectors as det
+from bot.cogs.automod import get_automod
 from bot.cogs.automod.cog import Automod, channel_scope_ids, in_channels
 from bot.cogs.automod.native import RULE_PREFIX, desired_rules, sync_rules
-from bot.config import BotConfig, NativeAutomodConfig
+from bot.config import BotConfig, NativeAutomodConfig, TicketsConfig
 from bot.core.errors import UserFacingError
 from bot.db.base import Base, create_engine, create_session_factory
 
@@ -64,6 +66,38 @@ def test_extract_domains() -> None:
     assert det.extract_domains(text) == {"sub.evil.com", "example.org", "steam-gift.ru"}
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[free nitro](https://evil.com)",
+        "(see https://evil.com)",
+        "**https://evil.com**",
+        "_https://evil.com_",
+        "~~https://evil.com~~",
+        "xhttps://evil.com/a",
+        "https://evil.com\\@good.example",
+        "https://good.example@evil.com/",
+        "https://evil%2ecom/",
+        "https://%65vil.com",
+        "https://evil.com:443/login",
+        "https://evil.com.",
+        "https://e\u200bvil.com",
+        "https://\uff45vil\u3002com",
+        "https://log_in.evil.com/",
+    ],
+)
+def test_blocked_domain_cannot_be_disguised(text: str) -> None:
+    (found,) = det.blocked_domains(text, {"evil.com"})
+    assert found.endswith("evil.com")
+
+
+def test_link_extraction_is_fast() -> None:
+    for text in ("https://" * 500, "https://a" + ".a" * 2000, "discord.com/" + "/." * 2000):
+        started = time.perf_counter()
+        det.has_link(text)
+        assert time.perf_counter() - started < 0.5
+
+
 def test_extract_domains_ignores_garbage() -> None:
     assert det.extract_domains("http://[::1 broken") == set()
     assert det.extract_domains("e.g. i.e. 3.14") == set()
@@ -88,6 +122,21 @@ def test_extract_invites() -> None:
     text = "join discord.gg/abc123 or https://discord.com/invite/XyZ-9 and discord.gg/abc123"
     assert det.extract_invites(text) == ["abc123", "XyZ-9"]
     assert det.extract_invites("discord.com/channels/1/2") == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "https://discord.gg/%61bc",
+        "https://discord.gg//abc",
+        "https://discord.com/./invite/abc",
+        "https://canary.discord.com/invite/abc",
+        "https://discord.com%2finvite%2fabc",
+        "https://discord.gg\\abc",
+    ],
+)
+def test_invites_cannot_be_disguised(text: str) -> None:
+    assert det.extract_invites(text) == ["abc"]
 
 
 def test_invite_allowed() -> None:
@@ -316,6 +365,8 @@ def make_message(author, channel, content: str = "hi", attachments=()) -> Simple
         channel=channel,
         attachments=[SimpleNamespace(filename=a) for a in attachments],
         webhook_id=None,
+        message_snapshots=[],
+        poll=None,
     )
 
 
@@ -374,12 +425,50 @@ async def test_secret_is_deleted_and_explained_without_logging_content(setup) ->
     setup.service.timeout.assert_not_awaited()
 
 
+@pytest.mark.parametrize("ticket", [True, False])
+async def test_ticket_content_stays_out_of_the_mod_log(setup, ticket) -> None:
+    tickets = {"category": CATEGORY if ticket else 1}
+    setup.bot.config = setup.bot.config.model_copy(update={"tickets": TicketsConfig(**tickets)})
+    text = "PLEASE HELP ME I WAS HARASSED BY SOMEONE"
+    await setup.cog.handle(make_message(setup.member, setup.channels[0], text))
+    logged = repr(setup.bot.modlog.send.await_args.kwargs["fields"])
+    assert (text in logged) is not ticket
+
+
 async def test_secret_check_runs_on_edits(setup) -> None:
     key = "AKIA" + "X" * 16
     before = make_message(setup.member, setup.channels[0], "fine")
     after = make_message(setup.member, setup.channels[0], key)
     await setup.cog.on_message_edit(before, after)
     setup.channels[0].delete_messages.assert_awaited_once()
+
+
+async def test_edits_of_uncached_messages_are_checked(setup) -> None:
+    message = make_message(setup.member, setup.channels[0], "https://evil.com")
+    setup.cog.phishing = frozenset({"evil.com"})
+    message.edited_at = None  # only an embed was added
+    payload = SimpleNamespace(cached_message=None, message=message)
+    await setup.cog.on_raw_message_edit(payload)
+    message.edited_at = object()
+    await setup.cog.on_raw_message_edit(SimpleNamespace(cached_message=object(), message=message))
+    setup.service.timeout.assert_not_awaited()
+    await setup.cog.on_raw_message_edit(payload)
+    setup.service.timeout.assert_awaited_once()
+
+
+async def test_forwards_and_polls_are_checked(setup) -> None:
+    setup.cog.phishing = frozenset({"evil.com"})
+    forward = make_message(setup.member, setup.channels[0], "")
+    forward.message_snapshots = [
+        SimpleNamespace(content="https://evil.com", attachments=[SimpleNamespace(filename="a.exe")])
+    ]
+    poll = make_message(setup.member, setup.channels[0], "")
+    poll.poll = SimpleNamespace(
+        question="Nitro?", answers=[SimpleNamespace(text="yes"), SimpleNamespace(text="evil.com/x")]
+    )
+    assert (await setup.cog.evaluate(forward, edited=True)).rule == "Phishing link"
+    assert setup.cog.check_attachments(forward).detail == "a.exe"
+    assert (await setup.cog.evaluate(poll, edited=True)).rule == "Phishing link"
 
 
 async def test_spam_burst_deletes_all_and_times_out_once(setup) -> None:
@@ -443,6 +532,45 @@ async def test_invites(setup) -> None:
     setup.bot.fetch_invite.side_effect = discord.HTTPException(MagicMock(status=500), "down")
     await cog.handle(make_message(setup.member, channel, "discord.gg/unknown"))
     channel.delete_messages.assert_not_awaited()
+
+
+async def test_repeated_deletions_end_in_a_timeout(setup) -> None:
+    for _ in range(5):
+        await setup.cog.handle(make_message(setup.member, setup.channels[0], "", ["a.exe"]))
+        setup.clock.now += 40
+    setup.service.timeout.assert_not_awaited()
+    await setup.cog.handle(make_message(setup.member, setup.channels[0], "", ["a.exe"]))
+    setup.service.timeout.assert_awaited_once()
+
+
+async def test_unknown_invites_do_not_grow_the_cache(setup, monkeypatch) -> None:
+    monkeypatch.setattr(automod_cog, "INVITE_CACHE_SIZE", 3)
+    setup.bot.fetch_invite = AsyncMock(side_effect=discord.NotFound(MagicMock(status=404), "x"))
+    for i in range(10):
+        await setup.cog.resolve_invite(f"code{i}")
+    assert len(setup.cog.invite_cache) <= 3
+
+
+async def test_member_text_reposted_by_the_bot_is_checked(setup) -> None:
+    setup.cog.phishing = frozenset({"evil.com"})
+    setup.bot.fetch_invite = AsyncMock(
+        return_value=SimpleNamespace(guild=SimpleNamespace(id=OTHER_GUILD))
+    )
+    for text, rule in (
+        ("ghp" + "_" + "Z9" * 18, "secret in message"),
+        ("https://evil.com", "phishing link"),
+        ("discord.gg/other", "invite to another server"),
+    ):
+        with pytest.raises(UserFacingError, match=rule):
+            await setup.cog.ensure_postable(text)
+    await setup.cog.ensure_postable("More CTF nights: https://ctftime.org")
+
+
+def test_get_automod(setup) -> None:
+    setup.bot.get_cog = {"Automod": setup.cog}.get
+    assert get_automod(setup.bot) is setup.cog
+    setup.bot.modules = SimpleNamespace(is_enabled_for=lambda obj: False)
+    assert get_automod(setup.bot) is None
 
 
 async def test_dangerous_attachment(setup) -> None:

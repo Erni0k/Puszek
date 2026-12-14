@@ -14,6 +14,7 @@ from bot.core.errors import (
     handle_interaction_error,
 )
 from bot.core.modules import module_of
+from bot.core.permissions import staff_checks
 
 if TYPE_CHECKING:
     from bot.core.bot import PuszekBot
@@ -34,12 +35,19 @@ class PuszekTree(app_commands.CommandTree):
         if binding is not None and not bot.modules.is_enabled_for(binding):
             raise ModuleDisabledError(module_of(binding))
 
-        # Autocomplete fires on every keystroke; only real invocations count.
-        if interaction.type is discord.InteractionType.application_command:
-            retry_after = bot.cooldowns.commands.hit(interaction.user.id)
-            if retry_after:
-                raise CooldownActiveError(retry_after)
+        if interaction.type is discord.InteractionType.autocomplete:
+            return self.may_autocomplete(interaction)
+        retry_after = bot.cooldowns.commands.hit(interaction.user.id)
+        if retry_after:
+            raise CooldownActiveError(retry_after)
         return True
+
+    def may_autocomplete(self, interaction: discord.Interaction[Any]) -> bool:
+        """Discord does not run command checks for autocomplete, so staff commands would show
+        their suggestions (setting names, backups) to anyone who can see the command."""
+        if not all(check.passes(interaction) for check in staff_checks(interaction.command)):
+            return False
+        return not self.client.cooldowns.autocomplete.hit(interaction.user.id)
 
     async def on_error(
         self, interaction: discord.Interaction[Any], error: app_commands.AppCommandError

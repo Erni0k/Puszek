@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import discord
@@ -36,8 +38,10 @@ from bot.cogs.events.logic import (
 )
 from bot.cogs.events.models import ClubEvent, EventAttendance, EventSignup, EventStatus
 from bot.cogs.events.views import CHECKIN, SIGNUP, EventButton, build_event_view
+from bot.core.clicks import click_transaction
 from bot.core.errors import UserFacingError, report_error
 from bot.core.permissions import StaffLevel, require_staff
+from bot.utils.coalesce import Coalescer
 from bot.utils.embeds import Trusted, info_embed, success_embed
 from bot.utils.time import DateTimeError, as_utc, discord_timestamp, parse_local_datetime
 
@@ -49,6 +53,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 TASK_INTERVAL_SECONDS = 60
+EVENT_ID_RE = re.compile(r"[0-9]{1,18}")  # fits into a SQLite integer
 POST_PERMISSIONS = discord.Permissions(view_channel=True, send_messages=True, embed_links=True)
 NO_MENTIONS = discord.AllowedMentions.none()
 # Weekly occurrences waiting to be published are retried for this long after their start.
@@ -89,6 +94,7 @@ class Events(commands.Cog):
     def __init__(self, bot: PuszekBot, clock: Clock = _utcnow) -> None:
         self.bot = bot
         self.clock = clock
+        self.refreshes = Coalescer()
 
     async def cog_load(self) -> None:
         self.bot.add_dynamic_items(EventButton)
@@ -105,9 +111,12 @@ class Events(commands.Cog):
         return self.bot.config.tz
 
     def announcement_channel(
-        self, guild: discord.Guild, chosen: discord.TextChannel | None
+        self, guild: discord.Guild, actor: discord.Member, chosen: discord.TextChannel | None
     ) -> discord.TextChannel:
-        if chosen is None:
+        if chosen is not None:
+            if not chosen.permissions_for(actor).send_messages:
+                raise UserFacingError("You cannot send messages in that channel yourself.")
+        else:
             channel_id = self.bot.settings_store.get(
                 "channels.events"
             ) or self.bot.settings_store.get("channels.announcements")
@@ -156,6 +165,9 @@ class Events(commands.Cog):
             )
         except discord.HTTPException as exc:
             log.info("Could not refresh event %s: HTTP %s", event.id, exc.status)
+
+    async def refresh_signups(self, event_id: int) -> None:
+        await self.refresh_message(await self.load_event(event_id))
 
     async def store(self, event_id: int, **values: Any) -> None:
         async with self.bot.db() as session, session.begin():
@@ -214,7 +226,7 @@ class Events(commands.Cog):
                 .limit(25)
             )
             text = current.strip().lstrip("#")[:100]
-            if text.isdigit():
+            if EVENT_ID_RE.fullmatch(text):
                 query = query.where(ClubEvent.id == int(text))
             elif text:
                 query = query.where(ClubEvent.title.contains(text, autoescape=True))
@@ -254,7 +266,7 @@ class Events(commands.Cog):
         except DateTimeError as exc:
             raise UserFacingError(str(exc)) from None
         validate_times(start_at, end_at, self.clock(), weekly=weekly)
-        channel = self.announcement_channel(guild, announce_in)
+        channel = self.announcement_channel(guild, actor, announce_in)
         check_bot_can_create_events(guild.me.guild_permissions)
 
         await interaction.response.defer(ephemeral=True)
@@ -351,6 +363,7 @@ class Events(commands.Cog):
         )
 
     @event_group.command(name="list", description="List upcoming events")
+    @require_staff(StaffLevel.MODERATOR)
     async def list_(self, interaction: discord.Interaction) -> None:
         async with self.bot.db() as session:
             events = (
@@ -424,7 +437,7 @@ class Events(commands.Cog):
             raise UserFacingError("This event is no longer active.")
         await interaction.response.send_message(embed=success_embed("Done", text), ephemeral=True)
         if action == SIGNUP:
-            await self.refresh_message(await self.load_event(event_id))
+            await self.refreshes.run(event_id, partial(self.refresh_signups, event_id))
 
     async def toggle_signup(self, event: ClubEvent, user_id: int) -> str:
         """Sign up, or withdraw if already signed up. Returns the reply text."""
@@ -434,7 +447,7 @@ class Events(commands.Cog):
             or phase(event.start_at, event.end_at, now) is Phase.OVER
         ):
             raise UserFacingError("Sign-ups for this event are closed.")
-        async with self.bot.db() as session, session.begin():
+        async with click_transaction(self.bot.db) as session:
             existing = await session.scalar(
                 select(EventSignup).where(
                     EventSignup.event_id == event.id, EventSignup.user_id == user_id
@@ -464,7 +477,7 @@ class Events(commands.Cog):
         current = phase(event.start_at, event.end_at, now)
         if event.status == EventStatus.CANCELLED or current is not Phase.RUNNING:
             raise UserFacingError("You can check in only while the event is running.")
-        async with self.bot.db() as session, session.begin():
+        async with click_transaction(self.bot.db) as session:
             existing = await session.scalar(
                 select(EventAttendance.id).where(
                     EventAttendance.event_id == event.id, EventAttendance.user_id == member.id

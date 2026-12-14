@@ -16,7 +16,6 @@ import discord
 
 from bot.core.cooldowns import CooldownView
 from bot.core.errors import ModuleDisabledError, UserFacingError, handle_interaction_error
-from bot.core.permissions import bot_role_problem, role_assignment_problem
 from bot.utils.embeds import Trusted, make_embed
 
 if TYPE_CHECKING:
@@ -33,8 +32,6 @@ _BUTTON_RE = re.compile(BUTTON_TEMPLATE)
 _SELECT_RE = re.compile(SELECT_TEMPLATE)
 _ROLE_ID_RE = re.compile(r"^[0-9]{15,21}$")
 _CUSTOM_EMOJI_RE = re.compile(r"^<a?:[A-Za-z0-9_]{2,32}:[0-9]{15,21}>$")
-
-RESERVED_ROLE_MESSAGE = "Staff, member and newcomer roles cannot be on a role panel."
 
 
 # --- custom IDs ------------------------------------------------------------------------
@@ -100,30 +97,6 @@ def validate_emoji(text: str | None) -> str | None:
     if len(text) <= 8 and not any(ch.isascii() and (ch.isalnum() or ch in "<>:@#") for ch in text):
         return text
     raise UserFacingError("The emoji must be a single emoji or a custom emoji like <:name:id>.")
-
-
-def panel_role_problem(
-    role: discord.Role, actor: discord.Member, bot_member: discord.Member, reserved: set[int]
-) -> str | None:
-    """Why ``role`` may not be added to a panel by ``actor``, or ``None``.
-
-    Refused: staff, member and newcomer roles, ``@everyone``, managed roles, roles with
-    dangerous permissions (Administrator, Manage Server, Manage Roles, Manage Channels,
-    Ban, Kick, Manage Webhooks and other elevated ones), roles at or above the bot's or
-    the actor's highest role.
-    """
-    if role.id in reserved:
-        return RESERVED_ROLE_MESSAGE
-    return role_assignment_problem(role, actor, bot_member)
-
-
-def click_role_problem(
-    role: discord.Role, bot_member: discord.Member, reserved: set[int]
-) -> str | None:
-    """Checked again on every click: the role or the config may have changed since."""
-    if role.id in reserved:
-        return RESERVED_ROLE_MESSAGE
-    return bot_role_problem(role, bot_member)
 
 
 def toggle_plan(
@@ -301,10 +274,8 @@ __all__ = [
     "RoleSelect",
     "build_panel_view",
     "button_custom_id",
-    "click_role_problem",
     "describe_changes",
     "panel_embed",
-    "panel_role_problem",
     "parse_button_custom_id",
     "parse_select_custom_id",
     "parse_select_values",

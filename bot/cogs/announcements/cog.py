@@ -8,12 +8,13 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 
 from bot.cogs.announcements.logic import (
     MAX_OPTIONS,
@@ -35,6 +36,7 @@ from bot.cogs.announcements.logic import (
     vote_change,
 )
 from bot.cogs.announcements.models import Poll, PollVote, ScheduledAnnouncement
+from bot.core.clicks import click_transaction
 from bot.core.cooldowns import CooldownView, ModuleModal
 from bot.core.errors import (
     ModuleDisabledError,
@@ -44,7 +46,8 @@ from bot.core.errors import (
 )
 from bot.core.modlog import LogChannel
 from bot.core.permissions import StaffLevel, require_staff, staff_level
-from bot.utils.embeds import Colour, Trusted, info_embed, success_embed
+from bot.utils.coalesce import Coalescer
+from bot.utils.embeds import Colour, Trusted, escape_user_text, info_embed, success_embed
 from bot.utils.time import (
     DateTimeError,
     as_utc,
@@ -247,6 +250,7 @@ class Announcements(commands.Cog):
     def __init__(self, bot: PuszekBot, clock: Clock = _utcnow) -> None:
         self.bot = bot
         self.clock = clock
+        self.refreshes = Coalescer()
 
     async def cog_load(self) -> None:
         self.bot.add_dynamic_items(PollButton)
@@ -376,7 +380,7 @@ class Announcements(commands.Cog):
             ).all()
         lines = []
         for row in rows:
-            title = discord.utils.escape_markdown(row.title or row.content[:60]).replace("@", "@​")
+            title = escape_user_text(row.title or row.content[:60])
             lines.append(
                 f"`#{row.id}` {discord_timestamp(row.send_at, 'f')} in <#{row.channel_id}>: {title}"
             )
@@ -498,14 +502,16 @@ class Announcements(commands.Cog):
             raise UserFacingError("This poll is out of date.")
         text = await self.record_vote(poll, member.id, option)
         await interaction.response.send_message(embed=success_embed("Vote", text), ephemeral=True)
-        await self.refresh_open_poll(poll, options)
+        await self.refreshes.run(poll.id, partial(self.show_poll, poll.id))
 
     async def record_vote(self, poll: Poll, user_id: int, option: int) -> str:
         """Store the click. Returns the reply text."""
-        if poll.closed or self.clock() >= as_utc(poll.ends_at):
-            raise UserFacingError("This poll is closed.")
         options = load_options(poll.options)
-        async with self.bot.db() as session, session.begin():
+        async with click_transaction(self.bot.db) as session:
+            # Read again: a vote stored after the poll closed would never be deleted.
+            current = await session.get(Poll, poll.id)
+            if current is None or current.closed or self.clock() >= as_utc(current.ends_at):
+                raise UserFacingError("This poll is closed.")
             existing = await session.scalar(
                 select(PollVote).where(PollVote.poll_id == poll.id, PollVote.user_id == user_id)
             )
@@ -521,14 +527,6 @@ class Announcements(commands.Cog):
                 existing.voted_at = self.clock()
         return f"You voted for: {options[new]}"
 
-    async def vote_count(self, poll_id: int) -> int:
-        async with self.bot.db() as session:
-            return (
-                await session.scalar(
-                    select(func.count()).select_from(PollVote).where(PollVote.poll_id == poll_id)
-                )
-            ) or 0
-
     def poll_message(self, poll: Poll) -> discord.PartialMessage | None:
         if poll.message_id is None:
             return None
@@ -537,20 +535,46 @@ class Announcements(commands.Cog):
             return None
         return channel.get_partial_message(poll.message_id)
 
-    async def refresh_open_poll(self, poll: Poll, options: list[str]) -> None:
-        message = self.poll_message(poll)
+    async def show_poll(self, poll_id: int) -> None:
+        """Edit the poll message to match the database: the open poll, or the results.
+
+        Call it through ``refreshes``: one edit at a time per poll, so a late vote cannot
+        overwrite the results.
+        """
+        async with self.bot.db() as session:
+            poll = await session.get(Poll, poll_id)
+            votes = (
+                await session.scalars(
+                    select(PollVote).where(PollVote.poll_id == poll_id).order_by(PollVote.voted_at)
+                )
+            ).all()
+        message = self.poll_message(poll) if poll is not None else None
         if message is None:
             return
-        total = await self.vote_count(poll.id)
+        options = load_options(poll.options)
+        if poll.closed:
+            voters: dict[int, list[int]] = {}
+            for vote in votes:
+                voters.setdefault(vote.option, []).append(vote.user_id)
+            embed = results_embed(
+                poll.question,
+                options,
+                json.loads(poll.results),
+                anonymous=poll.anonymous,
+                closed_at=poll.ends_at,
+                voters=voters,
+            )
+        else:
+            embed = open_poll_embed(
+                poll.question,
+                options,
+                anonymous=poll.anonymous,
+                ends_at=poll.ends_at,
+                total=len(votes),
+            )
         try:
             await message.edit(
-                embed=open_poll_embed(
-                    poll.question,
-                    options,
-                    anonymous=poll.anonymous,
-                    ends_at=poll.ends_at,
-                    total=total,
-                )
+                embed=embed, view=build_poll_view(poll.id, options, disabled=poll.closed)
             )
         except discord.HTTPException as exc:
             log.info("Could not update poll %s: HTTP %s", poll.id, exc.status)
@@ -558,44 +582,20 @@ class Announcements(commands.Cog):
     async def close_poll(self, poll_id: int) -> list[int] | None:
         """Count the votes, store the results and show them. Returns the counts, or
         ``None`` if the poll was already closed."""
-        now = self.clock()
         async with self.bot.db() as session, session.begin():
             poll = await session.get(Poll, poll_id)
             if poll is None or poll.closed:
                 return None
-            options = load_options(poll.options)
-            votes = (
-                await session.execute(
-                    select(PollVote.user_id, PollVote.option)
-                    .where(PollVote.poll_id == poll.id)
-                    .order_by(PollVote.voted_at)
-                )
-            ).all()
-            counts = tally((vote.option for vote in votes), len(options))
-            voters: dict[int, list[int]] = {}
-            if not poll.anonymous:
-                for vote in votes:
-                    voters.setdefault(vote.option, []).append(vote.user_id)
-            else:
+            chosen = await session.scalars(
+                select(PollVote.option).where(PollVote.poll_id == poll.id)
+            )
+            counts = tally(chosen, len(load_options(poll.options)))
+            if poll.anonymous:
                 await session.execute(delete(PollVote).where(PollVote.poll_id == poll.id))
             poll.closed = True
+            poll.ends_at = min(as_utc(poll.ends_at), self.clock())
             poll.results = json.dumps(counts)
-        message = self.poll_message(poll)
-        if message is not None:
-            try:
-                await message.edit(
-                    embed=results_embed(
-                        poll.question,
-                        options,
-                        counts,
-                        anonymous=poll.anonymous,
-                        closed_at=now,
-                        voters=voters,
-                    ),
-                    view=build_poll_view(poll.id, options, disabled=True),
-                )
-            except discord.HTTPException as exc:
-                log.info("Could not show the results of poll %s: HTTP %s", poll.id, exc.status)
+        await self.refreshes.run(poll_id, partial(self.show_poll, poll_id))
         return counts
 
     # --- background task -----------------------------------------------------------------

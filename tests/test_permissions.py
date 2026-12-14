@@ -14,8 +14,10 @@ from bot.core.permissions import (
     can_act_on,
     ensure_can_act_on,
     require_staff,
+    reserved_role_ids,
     role_assignment_problem,
     staff_level,
+    staff_role_ids,
 )
 
 OWNER_ID = 1
@@ -123,7 +125,7 @@ def make_interaction(user, guild_id: int = 42) -> MagicMock:
     interaction = MagicMock()
     interaction.client.home_guild_id = 42
     interaction.client.config = BotConfig(roles=ROLES)
-    interaction.guild.id = guild_id
+    interaction.guild_id = guild_id
     interaction.user = user
     return interaction
 
@@ -166,12 +168,22 @@ def make_role(position: int, *, perms: discord.Permissions | None = None, **kwar
 
 def test_role_assignment_rules(bot_member) -> None:
     actor = make_member(10, top=20)
-    assert role_assignment_problem(make_role(10), actor, bot_member) is None
-    assert role_assignment_problem(make_role(20), actor, bot_member)  # not below actor
-    assert role_assignment_problem(make_role(10, managed=True), actor, bot_member)
-    assert role_assignment_problem(make_role(10, default=True), actor, bot_member)
+    assert role_assignment_problem(make_role(10), actor, bot_member, set()) is None
+    assert role_assignment_problem(make_role(20), actor, bot_member, set())  # not below actor
+    assert role_assignment_problem(make_role(10, managed=True), actor, bot_member, set())
+    assert role_assignment_problem(make_role(10, default=True), actor, bot_member, set())
     admin_perms = discord.Permissions(administrator=True)
-    assert role_assignment_problem(make_role(10, perms=admin_perms), actor, bot_member)
+    assert role_assignment_problem(make_role(10, perms=admin_perms), actor, bot_member, set())
     owner = make_member(OWNER_ID, top=1)
-    assert role_assignment_problem(make_role(30), owner, bot_member) is None
-    assert role_assignment_problem(make_role(50), owner, bot_member)  # not below the bot
+    assert role_assignment_problem(make_role(30), owner, bot_member, set()) is None
+    assert role_assignment_problem(make_role(50), owner, bot_member, set())  # not below the bot
+
+
+def test_staff_roles_are_reserved() -> None:
+    roles = RolesConfig(board=[200000000000000001], moderators=[200000000000000002])
+    assert staff_role_ids(roles) == {200000000000000001, 200000000000000002}
+    bot = SimpleNamespace(
+        config=SimpleNamespace(roles=roles),
+        settings_store=SimpleNamespace(get={"roles.member": 3, "roles.newcomer": None}.get),
+    )
+    assert reserved_role_ids(bot) == {200000000000000001, 200000000000000002, 3}  # type: ignore[arg-type]

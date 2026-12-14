@@ -5,10 +5,15 @@ from unittest.mock import AsyncMock, MagicMock
 
 import discord
 import pytest
+from discord import app_commands
 
+from bot.config import BotConfig
 from bot.core.cooldowns import CooldownBucket, CooldownView, ModuleModal, user_cooldown
 from bot.core.errors import CooldownActiveError, ModuleDisabledError, UserFacingError
+from bot.core.permissions import StaffLevel, require_staff
 from bot.core.tree import PuszekTree
+
+ROLE = 100000000000000001
 
 
 class FakeClock:
@@ -94,6 +99,8 @@ def make_bot(clock, *, enabled: bool = True) -> MagicMock:
     bot.home_guild_id = 42
     bot.cooldowns.commands = CooldownBucket(2, 10, clock)
     bot.cooldowns.buttons = CooldownBucket(1, 5, clock)
+    bot.cooldowns.autocomplete = CooldownBucket(15, 10, clock)
+    bot.config = BotConfig.model_validate({"roles": {"board": [ROLE], "moderators": [ROLE + 1]}})
     bot.modules.is_enabled_for.return_value = enabled
     return bot
 
@@ -124,12 +131,28 @@ async def test_tree_applies_global_command_cooldown(clock) -> None:
         await tree.interaction_check(interaction)
 
 
-async def test_tree_autocomplete_not_rate_limited(clock) -> None:
+async def test_tree_autocomplete_has_its_own_limit(clock) -> None:
     bot = make_bot(clock)
     tree = make_tree(bot)
     interaction = make_interaction(bot, type_=discord.InteractionType.autocomplete)
-    for _ in range(10):
+    for _ in range(15):
         assert await tree.interaction_check(interaction)
+    assert await tree.interaction_check(interaction) is False
+
+
+@pytest.mark.parametrize(("role", "allowed"), [(ROLE, True), (ROLE + 1, False), (5, False)])
+async def test_staff_autocomplete_needs_the_staff_level(clock, role, allowed) -> None:
+    @app_commands.command()
+    @require_staff(StaffLevel.ADMIN)
+    async def secret(interaction: discord.Interaction) -> None: ...
+
+    bot = make_bot(clock)
+    interaction = make_interaction(bot, type_=discord.InteractionType.autocomplete)
+    interaction.command = secret
+    member = MagicMock(spec=discord.Member, id=7, roles=[SimpleNamespace(id=role)])
+    member.guild = SimpleNamespace(owner_id=1)
+    interaction.user = member
+    assert await make_tree(bot).interaction_check(interaction) is allowed
 
 
 async def test_tree_rejects_other_guild(clock) -> None:
@@ -173,6 +196,13 @@ async def test_modal_blocks_disabled_module_and_other_guild(clock) -> None:
         await modal.interaction_check(make_interaction(make_bot(clock, enabled=False)))
     other = make_interaction(make_bot(clock), guild_id=7)
     assert await modal.interaction_check(other) is False
+
+
+async def test_modal_shares_the_button_limit(clock) -> None:
+    interaction = make_interaction(make_bot(clock))
+    assert await ModuleModal(title="Test").interaction_check(interaction)
+    with pytest.raises(CooldownActiveError):
+        await ModuleModal(title="Test").interaction_check(interaction)
 
 
 async def test_view_errors_go_to_handler(clock) -> None:

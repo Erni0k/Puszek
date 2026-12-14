@@ -22,10 +22,18 @@ from bot.cogs.onboarding.logic import (
     survey_changes,
 )
 from bot.cogs.onboarding.models import OnboardingMember
+from bot.core.clicks import click_transaction
 from bot.core.cooldowns import CooldownView, ModuleModal
 from bot.core.errors import UserFacingError, report_error
 from bot.core.modlog import LogChannel
-from bot.core.permissions import StaffLevel, bot_role_problem, require_staff, reserved_role_ids
+from bot.core.permissions import (
+    StaffLevel,
+    bot_role_problem,
+    ensure_can_act_on,
+    require_staff,
+    reserved_role_ids,
+    staff_role_ids,
+)
 from bot.utils.embeds import Colour, Trusted, make_embed, success_embed
 from bot.utils.time import format_duration
 
@@ -148,7 +156,7 @@ class Onboarding(commands.Cog):
         if role is None:
             log.warning("Configured %s does not exist", key)
             return None
-        problem = bot_role_problem(role, guild.me)
+        problem = bot_role_problem(role, guild.me, staff_role_ids(self.bot.config.roles))
         if problem:
             log.warning("Configured %s cannot be assigned: %s", key, problem)
             return None
@@ -318,7 +326,7 @@ class Onboarding(commands.Cog):
             raise UserFacingError("The bot is missing the Manage Roles permission.")
 
         now = self.clock()
-        async with self.bot.db() as session, session.begin():
+        async with click_transaction(self.bot.db) as session:
             record = await self.get_record(session, guild.id, member.id)
             record.accepted_at = record.accepted_at or now
             until = record.quarantined_until
@@ -374,7 +382,7 @@ class Onboarding(commands.Cog):
         def usable(role_id: int) -> discord.Role | None:
             nonlocal skipped
             role = guild.get_role(role_id)
-            if role is None or role_id in reserved or bot_role_problem(role, guild.me):
+            if role is None or bot_role_problem(role, guild.me, reserved):
                 skipped += 1
                 return None
             return role
@@ -434,6 +442,7 @@ class Onboarding(commands.Cog):
         self, interaction: discord.Interaction, member: discord.Member
     ) -> None:
         guild, actor = _context(interaction)
+        ensure_can_act_on(actor, member, guild.me)
         await interaction.response.defer(ephemeral=True)
         if not await self.release(guild, member.id, actor=actor):
             raise UserFacingError("That member is not quarantined.")

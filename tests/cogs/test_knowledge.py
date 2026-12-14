@@ -20,6 +20,7 @@ from bot.cogs.knowledge.logic import (
 )
 from bot.cogs.knowledge.models import Tag
 from bot.config import BotConfig
+from bot.core.cooldowns import Cooldowns
 from bot.core.errors import UserFacingError
 from bot.db.base import Base, create_engine, create_session_factory
 
@@ -50,6 +51,7 @@ def build(db, resources: list | None = None) -> SimpleNamespace:
         modules=SimpleNamespace(is_enabled_for=lambda obj: True),
         modlog=SimpleNamespace(send=AsyncMock()),
     )
+    bot.cooldowns = Cooldowns(bot)
     cog = Knowledge(bot, clock=lambda: NOW)
     return SimpleNamespace(bot=bot, cog=cog)
 

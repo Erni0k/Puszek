@@ -11,7 +11,12 @@ from discord.ext import commands
 from bot.core.errors import UserFacingError
 from bot.core.modlog import LogChannel
 from bot.core.modules import PROTECTED_MODULES, module_of
-from bot.core.permissions import StaffLevel, require_staff, role_assignment_problem
+from bot.core.permissions import (
+    StaffLevel,
+    require_staff,
+    role_assignment_problem,
+    staff_role_ids,
+)
 from bot.core.settings import (
     SPECS,
     SettingError,
@@ -56,18 +61,25 @@ def validate_channel(
 
 
 def validate_role(
-    role: discord.Role | None, actor: discord.Member, bot_member: discord.Member
+    role: discord.Role | None,
+    actor: discord.Member,
+    bot_member: discord.Member,
+    staff_roles: set[int],
 ) -> discord.Role:
     if role is None:
         raise SettingError("That role does not exist on this server.")
-    problem = role_assignment_problem(role, actor, bot_member)
+    problem = role_assignment_problem(role, actor, bot_member, staff_roles)
     if problem:
         raise SettingError(problem)
     return role
 
 
 def resolve_value(
-    spec: SettingSpec, raw: str, guild: discord.Guild, actor: discord.Member
+    spec: SettingSpec,
+    raw: str,
+    guild: discord.Guild,
+    actor: discord.Member,
+    staff_roles: set[int],
 ) -> SettingValue:
     """Parse and validate a /config value against the guild. Raises SettingError."""
     value = parse_value(spec, raw)
@@ -76,7 +88,7 @@ def resolve_value(
     if spec.type is SettingType.CHANNEL:
         validate_channel(guild.get_channel(int(value)), guild, guild.me)
     elif spec.type is SettingType.ROLE:
-        validate_role(guild.get_role(int(value)), actor, guild.me)
+        validate_role(guild.get_role(int(value)), actor, guild.me, staff_roles)
     return value
 
 
@@ -139,7 +151,7 @@ class ConfigGroup(app_commands.Group, name="config", description="View and chang
         guild, actor = _actor(interaction)
         try:
             spec = get_spec(key)
-            parsed = resolve_value(spec, value, guild, actor)
+            parsed = resolve_value(spec, value, guild, actor, staff_role_ids(self.bot.config.roles))
         except SettingError as exc:
             raise UserFacingError(str(exc)) from exc
         await self.bot.settings_store.set(spec.key, parsed, actor_id=actor.id)

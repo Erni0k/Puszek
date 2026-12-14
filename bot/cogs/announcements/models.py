@@ -48,6 +48,7 @@ class ScheduledAnnouncement(Base):
 
 class Poll(Base):
     """A poll with one button per option. ``options`` is a JSON list of labels.
+    ``ends_at`` moves back when the poll is closed early.
 
     ``results`` (JSON list of counts) is stored when the poll closes; votes of anonymous
     polls are deleted then, so nobody can later see who voted for what.

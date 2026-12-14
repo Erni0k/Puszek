@@ -14,6 +14,7 @@ from discord import app_commands
 from discord.ext import commands
 from sqlalchemy import delete, select, update
 
+from bot.cogs.automod import get_automod
 from bot.cogs.suggestions.logic import (
     COMMENT_MAX,
     DETAILS_MAX,
@@ -28,6 +29,7 @@ from bot.cogs.suggestions.logic import (
     vote_custom_id,
 )
 from bot.cogs.suggestions.models import Suggestion, SuggestionVote
+from bot.core.clicks import click_transaction
 from bot.core.cooldowns import CooldownView, ModuleModal, user_cooldown
 from bot.core.errors import ModuleDisabledError, UserFacingError, handle_interaction_error
 from bot.core.modlog import LogChannel
@@ -192,6 +194,8 @@ class Suggestions(commands.Cog):
         member = _member(interaction)
         channel = self.suggestion_channel(member.guild)
         await interaction.response.defer(ephemeral=True)
+        if automod := get_automod(self.bot):
+            await automod.ensure_postable(f"{title}\n{details or ''}")
         async with self.bot.db() as session, session.begin():
             row = Suggestion(
                 guild_id=member.guild.id,
@@ -259,7 +263,7 @@ class Suggestions(commands.Cog):
         """Store the click. Returns the reply text."""
         if Status(suggestion.status).is_final:
             raise UserFacingError("Voting on this suggestion is closed.")
-        async with self.bot.db() as session, session.begin():
+        async with click_transaction(self.bot.db) as session:
             existing = await session.scalar(
                 select(SuggestionVote).where(
                     SuggestionVote.suggestion_id == suggestion.id,
