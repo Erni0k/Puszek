@@ -10,7 +10,7 @@ import logging
 import time
 from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -24,6 +24,7 @@ from bot.cogs.automod import detectors as det
 from bot.cogs.automod.models import PhishingDomain
 from bot.cogs.automod.native import SyncResult, desired_rules, sync_rules
 from bot.cogs.moderation import get_moderation
+from bot.core.cooldowns import CooldownBucket
 from bot.core.errors import UserFacingError, report_error
 from bot.core.http import HttpError
 from bot.core.modlog import LogChannel
@@ -44,6 +45,10 @@ INVITE_MISS_SECONDS = 600
 PUNISH_COOLDOWN_SECONDS = 30
 # Emoji and caps strikes count within this window.
 STRIKE_WINDOW_SECONDS = 600
+# Members over this many automod deletions within STRIKE_WINDOW_SECONDS are timed out even
+# if the rule itself only deletes (invites, attachments, secrets).
+MAX_DELETIONS = 5
+INVITE_CACHE_SIZE = 2000
 PHISHING_MAX_BYTES = 5_000_000
 EXCERPT_LIMIT = 300
 
@@ -102,6 +107,7 @@ class Automod(commands.Cog):
         self.clock = clock
         self.tracker = det.SpamTracker(clock)
         self.punished = det.RecentActions(PUNISH_COOLDOWN_SECONDS, clock)
+        self.deletions = CooldownBucket(MAX_DELETIONS, STRIKE_WINDOW_SECONDS, clock)
         self.strikes: dict[int, list[float]] = defaultdict(list)
         self.phishing: frozenset[str] = frozenset()
         self.phishing_refreshed: float | None = None
@@ -288,16 +294,19 @@ class Automod(commands.Cog):
         try:
             invite = await self.bot.fetch_invite(code, with_counts=False)
         except discord.NotFound:
-            self.invite_cache[code] = (None, now + INVITE_MISS_SECONDS)
+            self.cache_invite(code, None, now + INVITE_MISS_SECONDS)
             return True, None
         except discord.HTTPException as exc:
             log.warning("Could not resolve an invite: HTTP %s", exc.status)
             return False, None
         guild_id = invite.guild.id if invite.guild is not None else None
-        if len(self.invite_cache) > 2000:
-            self.invite_cache.clear()
-        self.invite_cache[code] = (guild_id, now + INVITE_CACHE_SECONDS)
+        self.cache_invite(code, guild_id, now + INVITE_CACHE_SECONDS)
         return True, guild_id
+
+    def cache_invite(self, code: str, guild_id: int | None, expires: float) -> None:
+        if len(self.invite_cache) >= INVITE_CACHE_SIZE:
+            self.invite_cache.clear()
+        self.invite_cache[code] = (guild_id, expires)
 
     async def check_invites(self, message: discord.Message) -> Violation | None:
         if not self.options.block_invites:
@@ -485,8 +494,15 @@ class Automod(commands.Cog):
         if not self.bot.modules.is_enabled_for(self) or self.is_exempt(message):
             return
         violation = await self.evaluate(message, edited=edited)
-        if violation is not None:
-            await self.act(message, violation)
+        if violation is None:
+            return
+        if violation.timeout_minutes is None and self.deletions.hit(message.author.id):
+            violation = replace(
+                violation,
+                detail=f"{violation.detail} (more than {MAX_DELETIONS} deletions in a row)",
+                timeout_minutes=self.options.spam_timeout_minutes,
+            )
+        await self.act(message, violation)
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:

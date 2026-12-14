@@ -493,6 +493,23 @@ async def test_invites(setup) -> None:
     channel.delete_messages.assert_not_awaited()
 
 
+async def test_repeated_deletions_end_in_a_timeout(setup) -> None:
+    for _ in range(5):
+        await setup.cog.handle(make_message(setup.member, setup.channels[0], "", ["a.exe"]))
+        setup.clock.now += 40
+    setup.service.timeout.assert_not_awaited()
+    await setup.cog.handle(make_message(setup.member, setup.channels[0], "", ["a.exe"]))
+    setup.service.timeout.assert_awaited_once()
+
+
+async def test_unknown_invites_do_not_grow_the_cache(setup, monkeypatch) -> None:
+    monkeypatch.setattr(automod_cog, "INVITE_CACHE_SIZE", 3)
+    setup.bot.fetch_invite = AsyncMock(side_effect=discord.NotFound(MagicMock(status=404), "x"))
+    for i in range(10):
+        await setup.cog.resolve_invite(f"code{i}")
+    assert len(setup.cog.invite_cache) <= 3
+
+
 async def test_dangerous_attachment(setup) -> None:
     cog = setup.cog
     message = make_message(setup.member, setup.channels[0], "", attachments=["cheat.exe"])
