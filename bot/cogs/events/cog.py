@@ -40,6 +40,7 @@ from bot.cogs.events.models import ClubEvent, EventAttendance, EventSignup, Even
 from bot.cogs.events.views import CHECKIN, SIGNUP, EventButton, build_event_view
 from bot.core.errors import UserFacingError, report_error
 from bot.core.permissions import StaffLevel, require_staff
+from bot.db.base import click_transaction
 from bot.utils.coalesce import Coalescer
 from bot.utils.embeds import Trusted, info_embed, success_embed
 from bot.utils.time import DateTimeError, as_utc, discord_timestamp, parse_local_datetime
@@ -444,7 +445,7 @@ class Events(commands.Cog):
             or phase(event.start_at, event.end_at, now) is Phase.OVER
         ):
             raise UserFacingError("Sign-ups for this event are closed.")
-        async with self.bot.db() as session, session.begin():
+        async with click_transaction(self.bot.db) as session:
             existing = await session.scalar(
                 select(EventSignup).where(
                     EventSignup.event_id == event.id, EventSignup.user_id == user_id
@@ -474,7 +475,7 @@ class Events(commands.Cog):
         current = phase(event.start_at, event.end_at, now)
         if event.status == EventStatus.CANCELLED or current is not Phase.RUNNING:
             raise UserFacingError("You can check in only while the event is running.")
-        async with self.bot.db() as session, session.begin():
+        async with click_transaction(self.bot.db) as session:
             existing = await session.scalar(
                 select(EventAttendance.id).where(
                     EventAttendance.event_id == event.id, EventAttendance.user_id == member.id

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import re
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -267,3 +268,12 @@ async def test_failed_post_leaves_no_suggestion(setup) -> None:
 
     async with setup.db() as session:
         assert await session.scalar(select(func.count()).select_from(Suggestion)) == 0
+
+
+async def test_simultaneous_clicks_leave_one_vote_and_no_error_report(setup) -> None:
+    suggestion = await add_suggestion(setup.db)
+    results = await asyncio.gather(
+        *(setup.cog.record_vote(suggestion, 1, True) for _ in range(6)), return_exceptions=True
+    )
+    assert all(isinstance(result, str | UserFacingError) for result in results)
+    assert (await setup.cog.count_votes(suggestion.id)).up <= 1

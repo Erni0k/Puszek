@@ -33,6 +33,7 @@ from bot.core.permissions import (
     reserved_role_ids,
     staff_role_ids,
 )
+from bot.db.base import click_transaction
 from bot.utils.embeds import Colour, Trusted, make_embed, success_embed
 from bot.utils.time import format_duration
 
@@ -327,7 +328,7 @@ class Onboarding(commands.Cog):
             raise UserFacingError("The bot is missing the Manage Roles permission.")
 
         now = self.clock()
-        async with self.bot.db() as session, session.begin():
+        async with click_transaction(self.bot.db) as session:
             record = await self.get_record(session, guild.id, member.id)
             record.accepted_at = record.accepted_at or now
             until = record.quarantined_until

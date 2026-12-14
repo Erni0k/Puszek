@@ -46,6 +46,7 @@ from bot.core.errors import (
 )
 from bot.core.modlog import LogChannel
 from bot.core.permissions import StaffLevel, require_staff, staff_level
+from bot.db.base import click_transaction
 from bot.utils.coalesce import Coalescer
 from bot.utils.embeds import Colour, Trusted, escape_user_text, info_embed, success_embed
 from bot.utils.time import (
@@ -511,7 +512,7 @@ class Announcements(commands.Cog):
         if poll.closed or self.clock() >= as_utc(poll.ends_at):
             raise UserFacingError("This poll is closed.")
         options = load_options(poll.options)
-        async with self.bot.db() as session, session.begin():
+        async with click_transaction(self.bot.db) as session:
             existing = await session.scalar(
                 select(PollVote).where(PollVote.poll_id == poll.id, PollVote.user_id == user_id)
             )

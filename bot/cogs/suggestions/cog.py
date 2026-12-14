@@ -33,6 +33,7 @@ from bot.core.cooldowns import CooldownView, ModuleModal, user_cooldown
 from bot.core.errors import ModuleDisabledError, UserFacingError, handle_interaction_error
 from bot.core.modlog import LogChannel
 from bot.core.permissions import StaffLevel, require_staff
+from bot.db.base import click_transaction
 from bot.utils.embeds import Trusted, info_embed, success_embed
 
 if TYPE_CHECKING:
@@ -262,7 +263,7 @@ class Suggestions(commands.Cog):
         """Store the click. Returns the reply text."""
         if Status(suggestion.status).is_final:
             raise UserFacingError("Voting on this suggestion is closed.")
-        async with self.bot.db() as session, session.begin():
+        async with click_transaction(self.bot.db) as session:
             existing = await session.scalar(
                 select(SuggestionVote).where(
                     SuggestionVote.suggestion_id == suggestion.id,
