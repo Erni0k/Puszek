@@ -115,6 +115,14 @@ class Moderation(commands.Cog):
         return guild, actor
 
     @staticmethod
+    def require_visible(
+        channel: discord.abc.GuildChannel | discord.Thread, actor: discord.Member
+    ) -> None:
+        """Staff can only change channels they can see, e.g. no board channels by ID."""
+        if not channel.permissions_for(actor).view_channel:
+            raise UserFacingError("You cannot see that channel.")
+
+    @staticmethod
     async def reply(interaction: discord.Interaction, text: str) -> None:
         embed = success_embed("Done", Trusted(text))
         if interaction.response.is_done():
@@ -474,6 +482,7 @@ class Moderation(commands.Cog):
             discord.TextChannel | discord.VoiceChannel | discord.ForumChannel | discord.Thread,
         ):
             raise UserFacingError("Slowmode cannot be set for this channel.")
+        self.require_visible(target, actor)
         await target.edit(slowmode_delay=seconds, reason=f"Slowmode by {actor}")
         state = f"{seconds}s" if seconds else "off"
         await self.bot.modlog.send(
@@ -504,6 +513,7 @@ class Moderation(commands.Cog):
             target, discord.TextChannel | discord.VoiceChannel | discord.ForumChannel
         ):
             raise UserFacingError("Only text, voice and forum channels can be locked.")
+        self.require_visible(target, actor)
         await interaction.response.defer(ephemeral=True)
         await self.service.lock_channel(target, actor, reason)
         await self.reply(interaction, f"Locked <#{target.id}>.")
@@ -525,6 +535,7 @@ class Moderation(commands.Cog):
             target, discord.TextChannel | discord.VoiceChannel | discord.ForumChannel
         ):
             raise UserFacingError("Only text, voice and forum channels can be unlocked.")
+        self.require_visible(target, actor)
         await interaction.response.defer(ephemeral=True)
         await self.service.unlock_channel(target, actor, reason)
         await self.reply(interaction, f"Unlocked <#{target.id}>.")

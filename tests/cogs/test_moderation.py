@@ -916,6 +916,20 @@ async def test_purge_keeps_the_audit_trail(bot, guild, mod, channel_id, parent_i
         channel.purge.assert_not_awaited()
 
 
+@pytest.mark.parametrize("name", ["slowmode", "lock", "unlock"])
+async def test_channel_commands_need_a_visible_channel(bot, guild, mod, name) -> None:
+    cog = Moderation(bot)
+    channel = MagicMock(spec=discord.TextChannel)
+    channel.permissions_for.return_value = discord.Permissions.none()
+    channel.edit = AsyncMock()
+    interaction = MagicMock(guild=guild, user=mod)
+    interaction.response.defer = AsyncMock()
+    with pytest.raises(UserFacingError, match="cannot see"):
+        await getattr(cog, name).callback(cog, interaction, 5, channel=channel)
+    channel.edit.assert_not_awaited()
+    channel.permissions_for.assert_called_with(mod)
+
+
 # --- service access ----------------------------------------------------------------------
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -49,6 +50,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 TASK_INTERVAL_SECONDS = 60
+EVENT_ID_RE = re.compile(r"[0-9]{1,18}")  # fits into a SQLite integer
 POST_PERMISSIONS = discord.Permissions(view_channel=True, send_messages=True, embed_links=True)
 NO_MENTIONS = discord.AllowedMentions.none()
 # Weekly occurrences waiting to be published are retried for this long after their start.
@@ -105,8 +107,10 @@ class Events(commands.Cog):
         return self.bot.config.tz
 
     def announcement_channel(
-        self, guild: discord.Guild, chosen: discord.TextChannel | None
+        self, guild: discord.Guild, actor: discord.Member, chosen: discord.TextChannel | None
     ) -> discord.TextChannel:
+        if chosen is not None and not chosen.permissions_for(actor).send_messages:
+            raise UserFacingError("You cannot send messages in that channel yourself.")
         if chosen is None:
             channel_id = self.bot.settings_store.get(
                 "channels.events"
@@ -214,7 +218,7 @@ class Events(commands.Cog):
                 .limit(25)
             )
             text = current.strip().lstrip("#")[:100]
-            if text.isdigit():
+            if EVENT_ID_RE.fullmatch(text):
                 query = query.where(ClubEvent.id == int(text))
             elif text:
                 query = query.where(ClubEvent.title.contains(text, autoescape=True))
@@ -254,7 +258,7 @@ class Events(commands.Cog):
         except DateTimeError as exc:
             raise UserFacingError(str(exc)) from None
         validate_times(start_at, end_at, self.clock(), weekly=weekly)
-        channel = self.announcement_channel(guild, announce_in)
+        channel = self.announcement_channel(guild, actor, announce_in)
         check_bot_can_create_events(guild.me.guild_permissions)
 
         await interaction.response.defer(ephemeral=True)
