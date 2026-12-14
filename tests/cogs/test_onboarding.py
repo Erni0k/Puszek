@@ -343,6 +343,14 @@ async def test_accept_refuses_dangerous_member_role(cog, guild, roles) -> None:
     member.add_roles.assert_not_awaited()
 
 
+async def test_accept_refuses_staff_role_as_member_role(cog, settings, guild) -> None:
+    settings["roles.member"] = MOD_ROLE  # no Discord permissions, but it is a staff level
+    member = make_member(guild, 20, age_days=100)
+    with pytest.raises(UserFacingError):
+        await cog.accept(make_interaction(guild, member))
+    member.add_roles.assert_not_awaited()
+
+
 async def test_quarantined_member_gets_access_after_release(cog, bot, clock, guild, roles) -> None:
     member = make_member(guild, 20, age_days=2)
     await cog.on_member_join(member)

@@ -47,6 +47,10 @@ ELEVATED_PERMISSIONS = discord.Permissions(
     moderate_members=True,
     mention_everyone=True,
     view_audit_log=True,
+    view_guild_insights=True,
+    mute_members=True,
+    deafen_members=True,
+    move_members=True,
 )
 
 
@@ -168,13 +172,17 @@ def role_assignment_problem(
     return bot_role_problem(role, bot_member)
 
 
+def staff_role_ids(roles: RolesConfig) -> set[int]:
+    """Roles that grant a staff level. The bot must never hand them out: staff levels come
+    from role IDs, so a staff role is privileged even without Discord permissions."""
+    return {*roles.board, *roles.moderators}
+
+
 def reserved_role_ids(bot: PuszekBot) -> set[int]:
     """Roles that must never be self-assignable: staff roles, the member role and the
-    newcomer (quarantine) role. Staff levels come from role IDs, so handing out a staff
-    role would grant staff commands; the other two would bypass onboarding.
+    newcomer (quarantine) role. The last two would bypass onboarding.
     """
-    roles = bot.config.roles
-    ids = {*roles.board, *roles.moderators}
+    ids = staff_role_ids(bot.config.roles)
     for key in ("roles.member", "roles.newcomer"):
         value = bot.settings_store.get(key)
         if value is not None:

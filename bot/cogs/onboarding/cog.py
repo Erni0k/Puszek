@@ -25,7 +25,13 @@ from bot.cogs.onboarding.models import OnboardingMember
 from bot.core.cooldowns import CooldownView, ModuleModal
 from bot.core.errors import UserFacingError, report_error
 from bot.core.modlog import LogChannel
-from bot.core.permissions import StaffLevel, bot_role_problem, require_staff, reserved_role_ids
+from bot.core.permissions import (
+    StaffLevel,
+    bot_role_problem,
+    require_staff,
+    reserved_role_ids,
+    staff_role_ids,
+)
 from bot.utils.embeds import Colour, Trusted, make_embed, success_embed
 from bot.utils.time import format_duration
 
@@ -149,6 +155,8 @@ class Onboarding(commands.Cog):
             log.warning("Configured %s does not exist", key)
             return None
         problem = bot_role_problem(role, guild.me)
+        if role.id in staff_role_ids(self.bot.config.roles):
+            problem = "It is a staff role."
         if problem:
             log.warning("Configured %s cannot be assigned: %s", key, problem)
             return None

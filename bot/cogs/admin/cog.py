@@ -11,7 +11,12 @@ from discord.ext import commands
 from bot.core.errors import UserFacingError
 from bot.core.modlog import LogChannel
 from bot.core.modules import PROTECTED_MODULES, module_of
-from bot.core.permissions import StaffLevel, require_staff, role_assignment_problem
+from bot.core.permissions import (
+    StaffLevel,
+    require_staff,
+    role_assignment_problem,
+    staff_role_ids,
+)
 from bot.core.settings import (
     SPECS,
     SettingError,
@@ -140,6 +145,8 @@ class ConfigGroup(app_commands.Group, name="config", description="View and chang
         try:
             spec = get_spec(key)
             parsed = resolve_value(spec, value, guild, actor)
+            if spec.type is SettingType.ROLE and parsed in staff_role_ids(self.bot.config.roles):
+                raise SettingError("Staff roles cannot be used here.")
         except SettingError as exc:
             raise UserFacingError(str(exc)) from exc
         await self.bot.settings_store.set(spec.key, parsed, actor_id=actor.id)

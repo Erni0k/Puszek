@@ -14,8 +14,10 @@ from bot.core.permissions import (
     can_act_on,
     ensure_can_act_on,
     require_staff,
+    reserved_role_ids,
     role_assignment_problem,
     staff_level,
+    staff_role_ids,
 )
 
 OWNER_ID = 1
@@ -175,3 +177,13 @@ def test_role_assignment_rules(bot_member) -> None:
     owner = make_member(OWNER_ID, top=1)
     assert role_assignment_problem(make_role(30), owner, bot_member) is None
     assert role_assignment_problem(make_role(50), owner, bot_member)  # not below the bot
+
+
+def test_staff_roles_are_reserved() -> None:
+    roles = RolesConfig(board=[200000000000000001], moderators=[200000000000000002])
+    assert staff_role_ids(roles) == {200000000000000001, 200000000000000002}
+    bot = SimpleNamespace(
+        config=SimpleNamespace(roles=roles),
+        settings_store=SimpleNamespace(get={"roles.member": 3, "roles.newcomer": None}.get),
+    )
+    assert reserved_role_ids(bot) == {200000000000000001, 200000000000000002, 3}  # type: ignore[arg-type]

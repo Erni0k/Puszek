@@ -1,12 +1,20 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import discord
 import pytest
 
-from bot.cogs.admin.cog import Admin, format_value, resolve_value, setting_choices
+from bot.cogs.admin.cog import (
+    Admin,
+    ConfigGroup,
+    format_value,
+    resolve_value,
+    setting_choices,
+)
+from bot.config import BotConfig
+from bot.core.errors import UserFacingError
 from bot.core.settings import SPECS, SettingError
 
 OWNER_ID = 1
@@ -100,6 +108,21 @@ def test_cannot_configure_privileged_role(guild, admin) -> None:
     guild.get_role.return_value = make_role(5, discord.Permissions(ban_members=True))
     with pytest.raises(SettingError, match="elevated"):
         resolve_value(SPECS["roles.member"], str(ROLE_ID), guild, admin)
+
+
+@pytest.mark.parametrize("staff", ["board", "moderators"])
+@pytest.mark.parametrize("key", ["roles.member", "roles.newcomer"])
+async def test_cannot_configure_staff_role(guild, admin, staff, key) -> None:
+    guild.get_role.return_value = make_role(5)  # below the admin, no elevated permissions
+    bot = SimpleNamespace(
+        config=BotConfig.model_validate({"roles": {staff: [ROLE_ID]}}),
+        settings_store=SimpleNamespace(set=AsyncMock()),
+    )
+    group = ConfigGroup(SimpleNamespace(bot=bot))  # type: ignore[arg-type]
+    interaction = MagicMock(guild=guild, user=admin)
+    with pytest.raises(UserFacingError, match="Staff roles"):
+        await group.set_.callback(group, interaction, key, str(ROLE_ID))
+    bot.settings_store.set.assert_not_awaited()
 
 
 def test_set_unknown_role(guild, admin) -> None:
