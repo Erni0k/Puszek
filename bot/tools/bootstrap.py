@@ -29,8 +29,13 @@ from dataclasses import dataclass, replace
 import discord
 from pydantic import ValidationError
 
-from bot.config import BotConfig, ConfigError, Settings, load_bot_config
-from bot.main import describe_validation_error
+from bot.config import (
+    BotConfig,
+    ConfigError,
+    Settings,
+    describe_validation_error,
+    load_bot_config,
+)
 
 LOG_CATEGORY = "puszek-logs"
 AUDIT_REASON = "Puszek bootstrap"

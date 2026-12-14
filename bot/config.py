@@ -20,6 +20,7 @@ from pydantic import (
     Field,
     PositiveInt,
     SecretStr,
+    ValidationError,
     field_validator,
     model_validator,
 )
@@ -682,6 +683,14 @@ class BotConfig(_Strict):
 
 class ConfigError(Exception):
     """Raised when the YAML config file is missing or invalid."""
+
+
+def describe_validation_error(exc: ValidationError) -> str:
+    """One line for a validation error of Settings or BotConfig."""
+    # Only field names and messages; never input values, which may contain secrets.
+    return "; ".join(
+        f"{'.'.join(str(p) for p in err['loc']) or '<root>'}: {err['msg']}" for err in exc.errors()
+    )
 
 
 def load_bot_config(path: Path) -> BotConfig:

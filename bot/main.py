@@ -8,18 +8,11 @@ import sys
 
 from pydantic import ValidationError
 
-from bot.config import ConfigError, Settings, load_bot_config
+from bot.config import ConfigError, Settings, describe_validation_error, load_bot_config
 from bot.core.bot import PuszekBot
 from bot.core.logging import setup_logging
 
 log = logging.getLogger("bot")
-
-
-def describe_validation_error(exc: ValidationError) -> str:
-    # Only field names and messages; never input values, which may contain secrets.
-    return "; ".join(
-        f"{'.'.join(str(p) for p in err['loc']) or '<root>'}: {err['msg']}" for err in exc.errors()
-    )
 
 
 async def _run(bot: PuszekBot, token: str) -> None:
