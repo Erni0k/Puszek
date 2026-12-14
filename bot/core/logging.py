@@ -51,5 +51,6 @@ def setup_logging(level: str, secrets: Iterable[str] = ()) -> None:
     root.handlers.clear()
     root.addHandler(handler)
     root.setLevel(level)
-    # discord.http logs request details at DEBUG; keep it quieter.
-    logging.getLogger("discord.http").setLevel(max(logging.INFO, root.level))
+    # At DEBUG these log request details and every SQL statement with its values.
+    for name in ("discord.http", "aiosqlite"):
+        logging.getLogger(name).setLevel(max(logging.INFO, root.level))

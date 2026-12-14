@@ -18,7 +18,9 @@ def create_engine(database_url: str) -> AsyncEngine:
     url = make_url(database_url)
     if url.get_backend_name() == "sqlite" and url.database not in (None, "", ":memory:"):
         Path(url.database).parent.mkdir(parents=True, exist_ok=True)
-    return create_async_engine(url)
+    # Without hide_parameters an exception quotes the row it failed on, so message text and
+    # names would end up in the process log.
+    return create_async_engine(url, hide_parameters=True)
 
 
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker:

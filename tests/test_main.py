@@ -7,9 +7,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 import discord
 import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from bot.config import BotConfig, Settings
-from bot.core.logging import REDACTED, SecretRedactingFilter
+from bot.core.logging import REDACTED, SecretRedactingFilter, setup_logging
 
 
 def test_import_main_without_token() -> None:
@@ -92,3 +94,27 @@ def test_log_filter_redacts_secret() -> None:
     record = logging.LogRecord("t", logging.INFO, __file__, 1, "token=%s", ("abc123",), None)
     SecretRedactingFilter(["abc123"]).filter(record)
     assert record.getMessage() == f"token={REDACTED}"
+
+
+async def test_messages_that_mention_the_bot_are_not_parsed_as_commands(bot) -> None:
+    bot.process_commands = AsyncMock()
+    await bot.on_message(MagicMock())
+    bot.process_commands.assert_not_awaited()
+
+
+async def test_database_errors_do_not_quote_values(bot) -> None:
+    with pytest.raises(OperationalError) as info:
+        async with bot.db() as session:
+            await session.execute(text("SELECT :value FROM missing"), {"value": "private text"})
+    assert "private text" not in str(info.value)
+
+
+def test_debug_logging_leaves_out_sql_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])
+    level = logging.getLogger().level
+    try:
+        setup_logging("DEBUG")
+        assert not logging.getLogger("aiosqlite").isEnabledFor(logging.DEBUG)
+        assert not logging.getLogger("discord.http").isEnabledFor(logging.DEBUG)
+    finally:
+        logging.getLogger().setLevel(level)

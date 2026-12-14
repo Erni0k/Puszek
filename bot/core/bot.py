@@ -121,6 +121,10 @@ class PuszekBot(commands.Bot):
     async def on_guild_join(self, guild: discord.Guild) -> None:
         await self.leave_if_foreign(guild)
 
+    async def on_message(self, message: discord.Message) -> None:
+        """Do nothing: every command is a slash command. The default would parse messages
+        that mention the bot and log an error quoting their text. Cog listeners still run."""
+
     async def on_error(self, event_method: str, /, *args: object, **kwargs: object) -> None:
         error = sys.exc_info()[1]
         if error is None:
