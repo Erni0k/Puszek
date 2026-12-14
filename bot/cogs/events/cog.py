@@ -362,6 +362,7 @@ class Events(commands.Cog):
         )
 
     @event_group.command(name="list", description="List upcoming events")
+    @require_staff(StaffLevel.MODERATOR)
     async def list_(self, interaction: discord.Interaction) -> None:
         async with self.bot.db() as session:
             events = (
