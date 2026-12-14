@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 from sqlalchemy import delete, func, select, update
 
 from bot.cogs.tickets.logic import (
@@ -23,7 +24,7 @@ from bot.cogs.tickets.logic import (
 from bot.cogs.tickets.models import AnonymousReport
 from bot.cogs.tickets.service import NO_MENTIONS, Clock, TicketPlace, TicketService
 from bot.core.cooldowns import CooldownView, ModuleModal
-from bot.core.errors import UserFacingError
+from bot.core.errors import UserFacingError, report_error
 from bot.core.permissions import StaffLevel, require_staff
 from bot.utils.embeds import (
     Colour,
@@ -39,8 +40,11 @@ if TYPE_CHECKING:
     from bot.config import TicketsConfig
     from bot.core.bot import PuszekBot
 
+log = logging.getLogger(__name__)
+
 POST_PERMISSIONS = discord.Permissions(view_channel=True, send_messages=True, embed_links=True)
 MODAL_TIMEOUT_SECONDS = 900
+PURGE_INTERVAL_HOURS = 6
 
 
 def _utcnow() -> datetime:
@@ -156,10 +160,29 @@ class Tickets(commands.Cog):
     async def cog_load(self) -> None:
         self.bot.add_view(PanelView(self))
         self.bot.add_view(ControlsView(self))
+        self.purge_task.start()
+
+    async def cog_unload(self) -> None:
+        self.purge_task.cancel()
 
     @property
     def cfg(self) -> TicketsConfig:
         return self.bot.config.tickets
+
+    @tasks.loop(hours=PURGE_INTERVAL_HOURS)
+    async def purge_task(self) -> None:
+        try:
+            deleted = await self.service.purge_transcripts()
+        except Exception as exc:
+            # Report and keep the loop running; an exception would stop it for good.
+            await report_error(self.bot, exc, "ticket transcript retention task")
+            return
+        if deleted:
+            log.info("Deleted %d ticket transcripts past retention", deleted)
+
+    @purge_task.before_loop
+    async def before_purge(self) -> None:
+        await self.bot.wait_until_ready()
 
     # --- /tickets panel post -------------------------------------------------------------
 

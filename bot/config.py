@@ -519,6 +519,8 @@ class TicketsConfig(_Strict):
     anonymous_window_hours: int = Field(default=24, ge=1, le=720)
     # Messages included in a transcript (the oldest ones)
     transcript_message_limit: int = Field(default=2000, ge=10, le=10_000)
+    # Transcripts of tickets closed longer ago than this are deleted from the database
+    transcript_retention_days: int = Field(default=365, ge=1, le=3650)
 
 
 def _check_https_url(value: str) -> str:

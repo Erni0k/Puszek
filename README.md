@@ -479,6 +479,7 @@ plus **Report anonymously**. A button opens a form; the answer starts the ticket
 | `tickets.open_limit`, `tickets.open_window_hours` | Tickets per person in the window, closed ones included (default 5 per 24 h) |
 | `tickets.anonymous_limit`, `tickets.anonymous_window_hours` | Anonymous reports per person in the window (default 3 per 24 h) |
 | `tickets.transcript_message_limit` | Messages in a transcript (the oldest ones, default 2000) |
+| `tickets.transcript_retention_days` | Days after closing when a transcript is deleted from the database (default 365) |
 | `tickets.panel_title`, `tickets.panel_text` | Text above the panel buttons |
 
 These are set in `config.yaml` only, not with `/config set`.
@@ -500,6 +501,11 @@ These are set in `config.yaml` only, not with `/config set`.
   fails, the person closing is told to do it by hand. Transcripts
   list time (in `timezone`), author name and ID, text, embeds and attachment links;
   tokens and passwords are redacted like in the logs.
+- **Retention.** Every 6 hours the bot deletes transcripts from the database when their
+  ticket was closed more than `tickets.transcript_retention_days` days ago. The ticket's
+  author, dates and close reason stay. The bot does not delete the files in
+  `tickets.archive_channel` or the archived ticket threads, so the board has to delete
+  those by hand.
 - **Anonymous reports.** The form's text is posted to `tickets.reports_channel` as
   "Anonymous report #N" without the author. The bot stores only an HMAC-SHA256 of the
   author's ID keyed with `TICKET_HASH_SALT` (from `.env`, never in `config.yaml`) to

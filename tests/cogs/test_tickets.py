@@ -542,6 +542,38 @@ async def test_close_saves_transcript_and_archives(env) -> None:
         await close(env, env.board, "Again")
 
 
+async def test_old_transcripts_are_deleted_but_tickets_stay(env) -> None:
+    def ticket(closed_at: datetime | None, transcript: str | None) -> Ticket:
+        return Ticket(
+            guild_id=GUILD_ID,
+            category="question",
+            author_id=AUTHOR_ID,
+            opened_at=NOW - timedelta(days=500),
+            closed_at=closed_at,
+            transcript=transcript,
+        )
+
+    async with env.bot.db() as session, session.begin():
+        session.add_all(
+            [
+                ticket(NOW - timedelta(days=366), "old"),
+                ticket(NOW - timedelta(days=364), "recent"),
+                ticket(None, None),
+            ]
+        )
+    assert await env.cog.service.purge_transcripts() == 1
+    assert [t.transcript for t in await tickets(env.bot.db)] == [None, "recent", None]
+    assert await env.cog.service.purge_transcripts() == 0
+
+
+async def test_purge_task_reports_errors_and_keeps_running(env, monkeypatch) -> None:
+    report = AsyncMock()
+    monkeypatch.setattr("bot.cogs.tickets.cog.report_error", report)
+    env.cog.service.purge_transcripts = AsyncMock(side_effect=RuntimeError)
+    await env.cog.purge_task()
+    report.assert_awaited_once()
+
+
 async def test_retire_locks_and_archives_a_thread(env) -> None:
     await env.service.retire(env.thread, env.board, "Done")
     env.thread.edit.assert_awaited_once()

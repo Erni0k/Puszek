@@ -214,6 +214,9 @@ tickets:
   anonymous_window_hours: 24
   # Oldest messages kept in a transcript
   transcript_message_limit: 2000
+  # Transcripts are deleted from the database this many days after the ticket was closed.
+  # Files in archive_channel are not deleted.
+  transcript_retention_days: 365
   # Posted by /tickets panel post above the buttons
   panel_title: "Contact the board"
   panel_text: >-

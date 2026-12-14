@@ -447,6 +447,17 @@ class TicketService:
             )
         return bool(result.rowcount)
 
+    async def purge_transcripts(self) -> int:
+        """Delete transcripts past their retention period. Returns the number deleted."""
+        cutoff = self.clock() - timedelta(days=self.cfg.transcript_retention_days)
+        async with self.db() as session, session.begin():
+            result = await session.execute(
+                update(Ticket)
+                .where(Ticket.closed_at < cutoff, Ticket.transcript.is_not(None))
+                .values(transcript=None)
+            )
+        return result.rowcount
+
     async def _bind(self, ticket_id: int, channel_id: int) -> None:
         async with self.db() as session, session.begin():
             await session.execute(

@@ -101,7 +101,7 @@ These were left as they are. Check them again when the setup changes.
 | New accounts are not quarantined when `roles.newcomer` is not set. | Set the role before launch. |
 | `message_log` copies messages from every channel the bot can see, except tickets. | Add board channels to `logging.ignored_channels`. |
 | Moderators can read cases and notes about themselves. | They cannot change them. |
-| Ticket transcripts stay in the database without a time limit. | Decide on a retention period before launch. |
+| Transcript files in `tickets.archive_channel` and archived ticket threads stay on Discord. The bot deletes transcripts only from its database, after `tickets.transcript_retention_days` (365). | The board deletes old files and threads by hand. Backups keep a deleted transcript for up to `BACKUP_KEEP_DAYS` (30) more days. |
 | Deletions of uncached messages are not logged. | Discord does not send their content. |
 | GitHub Actions are pinned to tags and base images have no digests. | Pin them to commit hashes and digests if the repository gets more maintainers. |
 | Published images get system updates only when a new image is built. | Rebuild at least once a month. |
