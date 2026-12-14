@@ -365,6 +365,8 @@ def make_message(author, channel, content: str = "hi", attachments=()) -> Simple
         channel=channel,
         attachments=[SimpleNamespace(filename=a) for a in attachments],
         webhook_id=None,
+        message_snapshots=[],
+        poll=None,
     )
 
 

@@ -88,17 +88,17 @@ def in_channels(channel: Any, configured: Iterable[int]) -> bool:
 def message_text(message: discord.Message) -> str:
     """Everything a member can write into a message: the content, forwarded messages and
     poll texts."""
-    parts = [message.content or ""]
-    parts += [snapshot.content for snapshot in getattr(message, "message_snapshots", ())]
-    if poll := getattr(message, "poll", None):
-        parts += [str(poll.question), *(answer.text for answer in poll.answers)]
+    parts = [message.content]
+    parts += [snapshot.content for snapshot in message.message_snapshots]
+    if poll := message.poll:
+        parts += [poll.question, *(answer.text for answer in poll.answers)]
     return "\n".join(part for part in parts if part)
 
 
 def message_attachments(message: discord.Message) -> list[discord.Attachment]:
     """The attachments of a message, including forwarded ones."""
-    snapshots = getattr(message, "message_snapshots", ())
-    return [*message.attachments, *(a for s in snapshots for a in s.attachments)]
+    forwarded = (a for snapshot in message.message_snapshots for a in snapshot.attachments)
+    return [*message.attachments, *forwarded]
 
 
 def secret_dm(kinds: list[str], channel_name: str) -> str:
