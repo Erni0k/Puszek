@@ -389,10 +389,10 @@ async def test_case_edit_and_history(service, guild, mod, target) -> None:
     assert note.dm_sent is None
     target.send.assert_awaited_once()  # only the warning was sent
 
-    edited = await service.edit_reason(1, "first (edited)", mod.id)
+    edited = await service.edit_reason(guild, mod, 1, "first (edited)")
     assert edited.reason == "first (edited)" and edited.edited_by == mod.id
     with pytest.raises(UserFacingError, match="does not exist"):
-        await service.edit_reason(99, "x", mod.id)
+        await service.edit_reason(guild, mod, 99, "x")
 
     cases = await service.cases_for(target.id)
     assert [c.action for c in cases] == ["note", "warn"]
@@ -410,21 +410,18 @@ async def test_notes_and_unbans_check_the_target(service, guild, mod) -> None:
     assert await count_rows(service.db, ModCase) == 0
 
 
-async def test_cannot_edit_own_or_senior_case(bot, service, guild, mod, target) -> None:
-    cog = Moderation(bot)
+async def test_cannot_edit_own_or_senior_case(service, guild, mod, target) -> None:
     senior = make_member(21, 30, guild)
     owner = make_member(OWNER_ID, 100, guild)
     guild.get_member.side_effect = {m.id: m for m in (mod, senior)}.get
     await service.warn(guild, owner, mod, "about the moderator")
     await service.warn(guild, owner, senior, "about a senior")
     await service.warn(guild, mod, target, "left the server since")
-    interaction = interaction_for(mod, guild)
-    interaction.response = SimpleNamespace(send_message=AsyncMock(), is_done=lambda: False)
     with pytest.raises(UserFacingError, match="yourself"):
-        await cog.case_edit.callback(cog, interaction, 1, "nothing happened")
+        await service.edit_reason(guild, mod, 1, "nothing happened")
     with pytest.raises(UserFacingError, match="highest role"):
-        await cog.case_edit.callback(cog, interaction, 2, "nothing happened")
-    await cog.case_edit.callback(cog, interaction, 3, "clearer reason")
+        await service.edit_reason(guild, mod, 2, "nothing happened")
+    await service.edit_reason(guild, mod, 3, "clearer reason")
     assert [c.reason for c in await all_cases(service.db)] == [
         "about the moderator",
         "about a senior",

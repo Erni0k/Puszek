@@ -307,14 +307,30 @@ class ModerationService:
         async with self.db() as session:
             return await session.get(ModCase, case_id)
 
-    async def edit_reason(self, case_id: int, reason: str, editor_id: int) -> ModCase:
+    async def edit_reason(
+        self, guild: discord.Guild, actor: discord.Member, case_id: int, reason: str
+    ) -> ModCase:
+        """Change the reason of a case and log it. Staff must not rewrite cases about
+        themselves or their superiors."""
         async with self.db() as session, session.begin():
             case = await session.get(ModCase, case_id)
             if case is None:
                 raise UserFacingError(f"Case #{case_id} does not exist.")
+            subject = guild.get_member(case.user_id) or discord.Object(id=case.user_id)
+            ensure_can_act_on(actor, subject, guild.me)
+            old_reason = case.reason
             case.reason = reason
-            case.edited_by = editor_id
+            case.edited_by = actor.id
             case.edited_at = self.clock()
+        await self.bot.modlog.send(
+            LogChannel.MOD,
+            title=f"Case #{case.id} edited",
+            fields=[
+                ("Editor", Trusted(actor.mention), True),
+                ("Old reason", old_reason, False),
+                ("New reason", reason, False),
+            ],
+        )
         return case
 
     async def _set_dm_sent(self, case: ModCase, value: bool) -> None:

@@ -26,7 +26,7 @@ from bot.cogs.moderation.service import (
 from bot.core.cooldowns import user_cooldown
 from bot.core.errors import UserFacingError, report_error
 from bot.core.modlog import LogChannel
-from bot.core.permissions import StaffLevel, ensure_can_act_on, require_staff
+from bot.core.permissions import StaffLevel, require_staff
 from bot.utils.embeds import Colour, Trusted, info_embed, make_embed, success_embed
 from bot.utils.time import format_duration, parse_duration
 
@@ -336,23 +336,7 @@ class Moderation(commands.Cog):
         reason: Reason,
     ) -> None:
         guild, actor = self.context(interaction)
-        case = await self.service.get_case(number)
-        if case is None:
-            raise UserFacingError(f"Case #{number} does not exist.")
-        # Staff must not rewrite cases about themselves or their superiors.
-        subject = guild.get_member(case.user_id) or discord.Object(id=case.user_id)
-        ensure_can_act_on(actor, subject, guild.me)
-        old_reason = case.reason
-        case = await self.service.edit_reason(number, reason, actor.id)
-        await self.bot.modlog.send(
-            LogChannel.MOD,
-            title=f"Case #{case.id} edited",
-            fields=[
-                ("Editor", Trusted(actor.mention), True),
-                ("Old reason", old_reason, False),
-                ("New reason", reason, False),
-            ],
-        )
+        case = await self.service.edit_reason(guild, actor, number, reason)
         await self.reply(interaction, f"Updated the reason of case #{case.id}.")
 
     @app_commands.command(name="history", description="Show a user's moderation history")
