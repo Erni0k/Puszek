@@ -113,9 +113,10 @@ class Events(commands.Cog):
     def announcement_channel(
         self, guild: discord.Guild, actor: discord.Member, chosen: discord.TextChannel | None
     ) -> discord.TextChannel:
-        if chosen is not None and not chosen.permissions_for(actor).send_messages:
-            raise UserFacingError("You cannot send messages in that channel yourself.")
-        if chosen is None:
+        if chosen is not None:
+            if not chosen.permissions_for(actor).send_messages:
+                raise UserFacingError("You cannot send messages in that channel yourself.")
+        else:
             channel_id = self.bot.settings_store.get(
                 "channels.events"
             ) or self.bot.settings_store.get("channels.announcements")

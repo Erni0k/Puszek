@@ -151,10 +151,12 @@ def test_bulk_delete_without_cached_messages() -> None:
 # --- ignore rules ------------------------------------------------------------------------
 
 
-def test_ignore_bots() -> None:
-    message = make_message(author=make_user(bot=True))
-    assert fmt.is_ignored_message(message, ignore_bots=True, ignored=[])
-    assert not fmt.is_ignored_message(message, ignore_bots=False, ignored=[])
+@pytest.mark.parametrize("ignore_bots", [True, False])
+def test_ignore_bots(ignore_bots) -> None:
+    config = BotConfig.model_validate({"logging": {"ignore_bots": ignore_bots}})
+    cog = Logging(SimpleNamespace(config=config))
+    assert cog.ignored_message(make_message(author=make_user(bot=True))) is ignore_bots
+    assert not cog.ignored_message(make_message(author=make_user()))
 
 
 @pytest.mark.parametrize(
@@ -167,9 +169,8 @@ def test_ignore_bots() -> None:
     ],
 )
 def test_ignored_channels(channel) -> None:
-    message = make_message(channel=channel)
-    assert fmt.is_ignored_message(message, ignore_bots=True, ignored=[700])
-    assert not fmt.is_ignored_message(message, ignore_bots=True, ignored=[999])
+    assert fmt.is_ignored_channel(channel, [700])
+    assert not fmt.is_ignored_channel(channel, [999])
 
 
 # --- member log --------------------------------------------------------------------------

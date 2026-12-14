@@ -141,12 +141,6 @@ def is_ignored_channel(channel: Any, ignored: Iterable[int]) -> bool:
     return not channel_ids(channel).isdisjoint(ignored)
 
 
-def is_ignored_message(message: Any, *, ignore_bots: bool, ignored: Iterable[int]) -> bool:
-    if ignore_bots and message.author.bot:
-        return True
-    return is_ignored_channel(message.channel, ignored)
-
-
 # --- message log -------------------------------------------------------------------------
 
 
