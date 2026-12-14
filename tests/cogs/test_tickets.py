@@ -401,6 +401,19 @@ async def test_new_ticket_allowed_after_closing(env) -> None:
     assert [t.closed_at is None for t in await tickets(env.db)] == [False, True]
 
 
+async def test_opening_is_limited_per_person(env) -> None:
+    for _ in range(env.service.cfg.open_limit):
+        await open_ticket(env)
+        await close(env, env.author)
+    with pytest.raises(UserFacingError, match="at most 5 tickets"):
+        await env.service.ensure_can_open(env.guild, AUTHOR_ID, TicketCategory.APPEAL)
+    with pytest.raises(UserFacingError, match="at most 5 tickets"):
+        await open_ticket(env)
+    await open_ticket(env, user=env.stranger)
+    env.clock.now += timedelta(hours=25)
+    await open_ticket(env)
+
+
 async def test_failed_creation_frees_the_slot(env) -> None:
     env.parent.create_thread.side_effect = discord.HTTPException(
         SimpleNamespace(status=403, reason="Forbidden"), "no"

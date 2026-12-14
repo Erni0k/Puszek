@@ -475,6 +475,7 @@ plus **Report anonymously**. A button opens a form; the answer starts the ticket
 | `tickets.category` | Category for ticket channels. Each channel gets its own permissions: hidden from `@everyone`, open to the author, the `roles.board` roles and the bot. |
 | `tickets.archive_channel` | Board-only channel for transcripts. Without it, transcripts are stored in the database only. |
 | `tickets.reports_channel` | Board-only channel for anonymous reports. |
+| `tickets.open_limit`, `tickets.open_window_hours` | Tickets per person in the window, closed ones included (default 5 per 24 h) |
 | `tickets.anonymous_limit`, `tickets.anonymous_window_hours` | Anonymous reports per person in the window (default 3 per 24 h) |
 | `tickets.transcript_message_limit` | Messages in a transcript (the oldest ones, default 2000) |
 | `tickets.panel_title`, `tickets.panel_text` | Text above the panel buttons |

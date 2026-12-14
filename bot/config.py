@@ -511,6 +511,9 @@ class TicketsConfig(_Strict):
     archive_channel: PositiveInt | None = None
     # Anonymous violation reports are posted here (board only)
     reports_channel: PositiveInt | None = None
+    # Tickets one person can open within the window, closed ones included
+    open_limit: int = Field(default=5, ge=1, le=100)
+    open_window_hours: int = Field(default=24, ge=1, le=720)
     # Anonymous reports per person within the window
     anonymous_limit: int = Field(default=3, ge=1, le=50)
     anonymous_window_hours: int = Field(default=24, ge=1, le=720)

@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import discord
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from bot.cogs.tickets.logic import (
@@ -116,6 +116,27 @@ class TicketService:
                 f"You already have an open ticket in this category{where}. "
                 "Close it before opening a new one."
             )
+        await self._ensure_below_limit(guild.id, author_id)
+
+    async def _ensure_below_limit(self, guild_id: int, author_id: int) -> None:
+        """Opening and closing tickets in a loop would add the board to a new thread and fill
+        the archive each time, so closed tickets count too."""
+        since = self.clock() - timedelta(hours=self.cfg.open_window_hours)
+        async with self.db() as session:
+            opened = await session.scalar(
+                select(func.count())
+                .select_from(Ticket)
+                .where(
+                    Ticket.guild_id == guild_id,
+                    Ticket.author_id == author_id,
+                    Ticket.opened_at > since,
+                )
+            )
+        if (opened or 0) >= self.cfg.open_limit:
+            raise UserFacingError(
+                f"You can open at most {self.cfg.open_limit} tickets "
+                f"per {self.cfg.open_window_hours} h."
+            )
 
     async def open(
         self, guild: discord.Guild, author: discord.Member, category: TicketCategory
@@ -123,6 +144,7 @@ class TicketService:
         """Save a ticket, create its place and link the two. The saved ticket is removed
         again when the place cannot be created."""
         parent = self.ticket_parent(guild)
+        await self._ensure_below_limit(guild.id, author.id)
         try:
             ticket = await self._add(guild.id, author.id, category)
         except IntegrityError:

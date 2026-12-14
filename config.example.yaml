@@ -206,6 +206,9 @@ tickets:
   archive_channel: null
   # Anonymous violation reports (board only). Also needs TICKET_HASH_SALT in .env.
   reports_channel: null
+  # Tickets one person can open within the window, closed ones included
+  open_limit: 5
+  open_window_hours: 24
   # Anonymous reports per person within the window
   anonymous_limit: 3
   anonymous_window_hours: 24
