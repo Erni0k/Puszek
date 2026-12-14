@@ -26,6 +26,8 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from bot.core.http import DisallowedURLError, check_url
+
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
 
@@ -82,9 +84,11 @@ class Settings(BaseSettings):
         url = value.get_secret_value().strip() if value is not None else ""
         if not url:
             return None
-        parts = urlsplit(url)
-        if parts.scheme != "https" or not parts.hostname or "@" in parts.netloc or parts.port:
-            raise ValueError("must be an https:// URL without credentials or a port")
+        # The same rules the HTTP client applies, with the URL's own host allowed.
+        try:
+            check_url(url, [urlsplit(url).hostname or ""])
+        except DisallowedURLError:
+            raise ValueError("must be an https:// URL without credentials or a port") from None
         return SecretStr(url)
 
     @field_validator("log_level", mode="before")
@@ -103,8 +107,7 @@ class Settings(BaseSettings):
         """Host of ``heartbeat_url``, added to the HTTP allowlist."""
         if self.heartbeat_url is None:
             return []
-        host = urlsplit(self.heartbeat_url.get_secret_value()).hostname
-        return [host] if host else []
+        return [urlsplit(self.heartbeat_url.get_secret_value()).hostname or ""]
 
 
 class _Strict(BaseModel):
