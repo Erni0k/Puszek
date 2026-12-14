@@ -90,13 +90,13 @@ def _is_owner(member: discord.Member) -> bool:
 
 
 def action_problem(
-    actor: discord.Member, target: discord.Member | discord.User, bot_member: discord.Member
+    actor: discord.Member, target: discord.abc.Snowflake, bot_member: discord.Member
 ) -> str | None:
     """Why ``actor`` may not act on ``target``, or ``None`` if they may.
 
     Rules: nobody acts on themselves, the bot or the server owner; the actor (unless
     they are the owner) and the bot must both have a higher top role than the target.
-    A ``User`` that is not a guild member has no roles, so only identity rules apply.
+    A target that is not a guild member has no roles, so only identity rules apply.
     """
     if target.id == actor.id:
         return "You cannot do this to yourself."
@@ -115,7 +115,7 @@ def action_problem(
 
 def can_act_on(
     actor: discord.Member,
-    target: discord.Member | discord.User,
+    target: discord.abc.Snowflake,
     bot_member: discord.Member | None = None,
 ) -> bool:
     """Whether ``actor`` may take a moderation action against ``target``.
@@ -128,7 +128,7 @@ def can_act_on(
 
 def ensure_can_act_on(
     actor: discord.Member,
-    target: discord.Member | discord.User,
+    target: discord.abc.Snowflake,
     bot_member: discord.Member | None = None,
 ) -> None:
     """Like :func:`can_act_on` but raises :class:`UserFacingError` with the reason."""

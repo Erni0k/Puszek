@@ -28,6 +28,7 @@ from bot.core.modlog import LogChannel
 from bot.core.permissions import (
     StaffLevel,
     bot_role_problem,
+    ensure_can_act_on,
     require_staff,
     reserved_role_ids,
     staff_role_ids,
@@ -442,6 +443,7 @@ class Onboarding(commands.Cog):
         self, interaction: discord.Interaction, member: discord.Member
     ) -> None:
         guild, actor = _context(interaction)
+        ensure_can_act_on(actor, member, guild.me)
         await interaction.response.defer(ephemeral=True)
         if not await self.release(guild, member.id, actor=actor):
             raise UserFacingError("That member is not quarantined.")

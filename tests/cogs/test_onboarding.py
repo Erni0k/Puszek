@@ -199,6 +199,7 @@ def make_member(guild, member_id: int, *, age_days: float, roles=()) -> MagicMoc
     member.display_name = f"user{member_id}"
     member.created_at = NOW - timedelta(days=age_days)
     member.roles = list(roles)
+    member.top_role = 1
 
     async def add_roles(*added, reason=None):
         member.roles.extend(added)
@@ -377,6 +378,9 @@ async def test_release_without_acceptance_gives_no_member_role(cog, guild, roles
     await cog.on_member_join(member)
     moderator = make_member(guild, 10, age_days=500)
     interaction = make_interaction(guild, moderator)
+    with pytest.raises(UserFacingError, match="highest role"):
+        await cog.release_command.callback(cog, interaction, member)
+    moderator.top_role = 20
     await cog.release_command.callback(cog, interaction, member)
     assert roles[NEWCOMER_ROLE] not in member.roles
     assert roles[MEMBER_ROLE] not in member.roles

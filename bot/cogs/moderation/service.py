@@ -590,6 +590,7 @@ class ModerationService:
     async def unban(
         self, guild: discord.Guild, actor: discord.Member, user: discord.abc.User, reason: str
     ) -> ActionResult:
+        ensure_can_act_on(actor, user, guild.me)
         try:
             await guild.fetch_ban(user)
         except discord.NotFound:
@@ -605,6 +606,7 @@ class ModerationService:
         self, guild: discord.Guild, actor: discord.Member, user: discord.abc.User, text: str
     ) -> ActionResult:
         """A staff-only note: stored as a case, logged, never sent to the user."""
+        ensure_can_act_on(actor, user, guild.me)
         return await self._run(guild, actor, user, Action.NOTE, text, dm=False)
 
     # --- temporary bans ------------------------------------------------------------------

@@ -398,6 +398,39 @@ async def test_case_edit_and_history(service, guild, mod, target) -> None:
     assert await service.action_counts(target.id) == {"note": 1, "warn": 1}
 
 
+async def test_notes_and_unbans_check_the_target(service, guild, mod) -> None:
+    senior = make_member(21, 30, guild)
+    with pytest.raises(UserFacingError, match="highest role"):
+        await service.note(guild, mod, senior, "x")
+    with pytest.raises(UserFacingError, match="yourself"):
+        await service.note(guild, mod, mod, "x")
+    with pytest.raises(UserFacingError, match="yourself"):
+        await service.unban(guild, mod, mod, "x")
+    assert await count_rows(service.db, ModCase) == 0
+
+
+async def test_cannot_edit_own_or_senior_case(bot, service, guild, mod, target) -> None:
+    cog = Moderation(bot)
+    senior = make_member(21, 30, guild)
+    owner = make_member(OWNER_ID, 100, guild)
+    guild.get_member.side_effect = {m.id: m for m in (mod, senior)}.get
+    await service.warn(guild, owner, mod, "about the moderator")
+    await service.warn(guild, owner, senior, "about a senior")
+    await service.warn(guild, mod, target, "left the server since")
+    interaction = interaction_for(mod, guild)
+    interaction.response = SimpleNamespace(send_message=AsyncMock(), is_done=lambda: False)
+    with pytest.raises(UserFacingError, match="yourself"):
+        await cog.case_edit.callback(cog, interaction, 1, "nothing happened")
+    with pytest.raises(UserFacingError, match="highest role"):
+        await cog.case_edit.callback(cog, interaction, 2, "nothing happened")
+    await cog.case_edit.callback(cog, interaction, 3, "clearer reason")
+    assert [c.reason for c in await all_cases(service.db)] == [
+        "about the moderator",
+        "about a senior",
+        "clearer reason",
+    ]
+
+
 # --- escalation --------------------------------------------------------------------------
 
 
