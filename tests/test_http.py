@@ -199,3 +199,15 @@ async def test_cannot_override_safety_options() -> None:
 def test_session_has_10s_timeout() -> None:
     client = HttpClient(ALLOWED, 1000)
     assert client.timeout == 10
+
+
+async def test_headers_are_not_sent_to_another_host() -> None:
+    client, session = make_client(
+        [
+            fake_response(302, headers={"Location": "/v2"}),
+            fake_response(302, headers={"Location": "https://a.feeds.org/x"}),
+            fake_response(chunks=[b"done"]),
+        ]
+    )
+    await client.get("https://example.com/", headers={"apiKey": "k"})
+    assert ["headers" in call[2] for call in session.calls] == [True, True, False]

@@ -167,7 +167,11 @@ class HttpClient:
                 ) as response:
                     location = response.headers.get("Location")
                     if response.status in REDIRECT_STATUSES and location:
+                        previous = target
                         target = self.check_url(target.join(URL(location)))
+                        if target.host != previous.host:
+                            # They may hold an API key meant for the first host only.
+                            kwargs.pop("headers", None)
                         if response.status == 303 or (
                             response.status in (301, 302) and method.upper() == "POST"
                         ):
