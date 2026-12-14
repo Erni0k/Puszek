@@ -9,11 +9,15 @@ pydantic-settings. Dependencies are managed with [uv](https://docs.astral.sh/uv/
 
 ## Discord setup
 
-1. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications)
-   and add a bot.
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) walks through the whole setup: the Developer
+Portal, the host, backups and uptime alerts. In short:
+
+1. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications),
+   owned by a team, with **Public Bot** off.
 2. Under **Bot -> Privileged Gateway Intents** enable **Server Members Intent** and
    **Message Content Intent**. Presence intent is not needed.
-3. Invite the bot with the scopes `bot` and `applications.commands` and the permissions
+3. Invite the bot with the link from `python -m bot.tools.invite APPLICATION_ID --guild-id
+   SERVER_ID`. It has the scopes `bot` and `applications.commands` and the permissions
    below. **Do not grant Administrator.**
 
 ### Intents
@@ -27,29 +31,33 @@ pydantic-settings. Dependencies are managed with [uv](https://docs.astral.sh/uv/
 | `webhooks` | Logging new webhooks |
 | `integrations` | Logging added and removed integrations |
 | `moderation` | Audit log entries (anti-nuke, security alerts) and bans |
+| `guild_reactions` | Star reactions for the starboard |
 
 ### Permissions
 
-The base bot (`/ping`, `/status`) only needs the first group. Modules add the rest as they
-are implemented.
+The invite script builds the link from this list, kept in
+[bot/core/required_permissions.py](bot/core/required_permissions.py). `--exclude MODULE`
+leaves out permissions only unused modules need; `--native-automod` adds Manage Server.
 
 | Permission | Needed by |
 | --- | --- |
 | View Channels, Send Messages, Embed Links, Read Message History | all |
 | Manage Roles | onboarding, role panels (the bot's role must be above the roles it assigns) |
 | Moderate Members, Kick Members, Ban Members | moderation, automod, anti-raid |
-| Manage Messages | moderation (`/purge`), automod, starboard |
+| Manage Messages | moderation (`/purge`), automod |
 | Manage Channels, Manage Roles | moderation (`/slowmode`, `/lock`, `/lockdown`) |
 | Add Reactions, Create Public Threads, Create Private Threads, Send Messages in Threads | moderation (`/lock` and `/lockdown` can only deny permissions the bot has) |
 | View Audit Log | logging, anti-nuke |
 | Manage Roles, Manage Channels | anti-nuke (removing roles), `/backup restore` (recreating roles and channels) |
 | Manage Server | automod: syncing Discord AutoMod rules (only with `automod.native.enabled`); invite lookups do not need it |
 | Create Private Threads, Send Messages in Threads, Read Message History | tickets (mode `thread`) |
+| Manage Threads | tickets (mode `thread`: archiving and locking closed tickets) |
 | Manage Channels, Read Message History | tickets (mode `channel`: creating and deleting ticket channels) |
 | Attach Files | tickets (transcripts in `tickets.archive_channel`) |
-| Manage Events | events (creating, starting and ending Discord scheduled events) |
+| Create Events | events (creating, starting, ending and cancelling the bot's own Discord scheduled events) |
 | Attach Files | logging (bulk deletions as a `.txt` file) |
-| Add Reactions, Use External Emojis | starboard |
+| Create Public Threads, Send Messages in Threads | suggestions, for the discussion thread under each suggestion |
+| Manage Channels, Manage Roles | `bot.tools.bootstrap` (creating log channels and roles) |
 
 The bot only works on the server set in `GUILD_ID` and leaves any other server it is added
 to. Slash commands are registered only on that server.
@@ -85,6 +93,8 @@ All commands are slash commands and only work on the home server. Levels: **admi
 | `/feeds status` | moderator | feeds |
 | `/tag`, `/tags list`, `/resources` | everyone | knowledge |
 | `/tags add`, `/tags edit`, `/tags delete` | moderator | knowledge |
+| `/suggest` | everyone | suggestions |
+| `/suggestion status` | moderator | suggestions |
 
 Each module's section below describes its commands and options.
 
@@ -103,13 +113,14 @@ Two files, both ignored by git:
   | `CONFIG_PATH` | no | `config.yaml` |
   | `TICKET_HASH_SALT` | no | empty (anonymous ticket reports off) |
   | `NVD_API_KEY` | no | empty (`/cve` limited to 5 NVD requests per 30 s) |
+  | `HEARTBEAT_URL` | no | empty (no uptime pings; see [DEPLOYMENT.md](docs/DEPLOYMENT.md#6-uptime-alerts)) |
 
 - `config.yaml` - channel IDs (including log channels), board and moderator roles,
   thresholds, cooldowns, the time zone and the outgoing HTTP domain allowlist. Copy from
   [config.example.yaml](config.example.yaml). Unknown keys and invalid IDs are rejected at
   startup. Channels (including `channels.alerts`), the member and newcomer roles,
-  thresholds, messages and `onboarding.quarantine_days` can be changed at runtime by
-  admins with `/config set`; staff roles, cooldowns and HTTP settings only in this file.
+  thresholds, messages, `onboarding.quarantine_days` and `starboard.threshold` can be
+  changed at runtime by admins with `/config set`; staff roles, cooldowns and HTTP settings only in this file.
 
   Outgoing HTTP is limited to `http.allowed_domains`. The default list has
   `raw.githubusercontent.com` for the automod phishing domain list, `www.cisa.gov` for
@@ -572,6 +583,38 @@ knowledge:
           description: "Free web security labs"   # optional
 ```
 
+### Suggestions
+
+Set `channels.suggestions` to turn the module on.
+
+| Command | Level | What it does |
+| --- | --- | --- |
+| `/suggest` | everyone | Opens a form for the suggestion and optional details. The bot posts the suggestion in `channels.suggestions` with **For** and **Against** buttons and opens a discussion thread under it. Each member can send 3 suggestions per hour. |
+| `/suggestion status number status [comment]` | moderator | Sets the status to approved, rejected or in progress. The bot shows the status and comment on the suggestion and in its thread, sends the author a DM and logs the change in `channels.mod_log`. |
+
+Each member has one vote. Clicking the other button changes the vote, and clicking the
+same button again removes it. The message shows the number of votes for and against.
+Approved and rejected suggestions take no more votes. Suggestions in progress stay open
+for voting.
+
+### Starboard
+
+Set `channels.starboard` to turn the module on. When a message gets
+`starboard.threshold` star reactions, the bot copies it to the starboard as an embed with
+the author, the text, the first image and a link to the original. The default threshold
+is 3. The bot updates the star count above the copy when reactions change. If the count
+falls below the threshold or someone deletes the original, the bot deletes the copy.
+
+- The author's own star does not count.
+- Messages in private channels, private threads and NSFW channels never reach the
+  starboard. A channel is private when `@everyone` cannot see it.
+- Messages in the starboard itself and in `starboard.ignored_channels` never reach the
+  starboard either. That list takes channel or category IDs.
+- The bot skips a thread when it skips the thread's parent channel.
+- `starboard.emoji` sets the reaction that counts as a star. The default is ⭐. Write a
+  custom emoji as `<:name:id>`.
+- Admins can change the threshold with `/config set starboard.threshold`.
+
 ## Running locally
 
 ```sh
@@ -588,13 +631,20 @@ uv run python -m bot.main
 cp .env.example .env
 cp config.example.yaml config.yaml
 mkdir -p data
-docker compose up -d --build
-docker compose logs -f
+docker compose up -d puszek
+docker compose logs -f puszek
 ```
 
-The container runs as a non-root user (UID 10001) with a read-only filesystem; only
-`./data` (the SQLite database) is writable. On Linux, make `data/` writable for that user:
-`sudo chown 10001:10001 data`. No ports are exposed. Migrations run on container start.
+`docker compose` pulls the image from GHCR (amd64 and arm64); `docker compose build`
+builds it from the checkout. The container runs as a non-root user (UID 10001) with a
+read-only filesystem; only `./data` (the SQLite database) is writable. On Linux, make
+`data/` writable for that user: `sudo chown 10001:10001 data`. No ports are exposed.
+Migrations run on container start.
+
+The `backup` service makes encrypted off-site backups and needs `backup.env`. Production
+setup, the bootstrap script for log channels and roles, updates and token rotation are in
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md); moving over from MEE6 and Carl-bot is in
+[docs/MIGRATION.md](docs/MIGRATION.md).
 
 ## Development
 
@@ -607,7 +657,8 @@ uv run bandit -c pyproject.toml -r bot
 ```
 
 CI (GitHub Actions) runs ruff, pytest, bandit, pip-audit and gitleaks on every push and
-pull request.
+pull request. A second workflow builds the bot and backup images for amd64 and arm64 and
+publishes them to GHCR from `main` and from `v*` tags.
 
 See [CLAUDE.md](CLAUDE.md) for project rules and how to add a new module (cog).
 

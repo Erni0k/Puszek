@@ -33,6 +33,12 @@ _CUSTOM_ID_RE = re.compile(CUSTOM_ID_TEMPLATE)
 # --- times -------------------------------------------------------------------------------
 
 
+def check_bot_can_create_events(permissions: discord.Permissions) -> None:
+    """Create Events lets the bot create scheduled events and start, end and cancel its own."""
+    if not permissions.create_events:
+        raise UserFacingError("The bot needs the Create Events permission.")
+
+
 def validate_times(start: datetime, end: datetime, now: datetime, *, weekly: bool) -> None:
     """Raise :class:`UserFacingError` if the event times cannot be used."""
     if start <= now:

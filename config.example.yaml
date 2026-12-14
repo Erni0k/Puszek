@@ -22,6 +22,10 @@ channels:
   news: null
   # New entries of the CISA Known Exploited Vulnerabilities (KEV) catalog
   cve_alerts: null
+  # Suggestions posted with /suggest (each gets a discussion thread)
+  suggestions: null
+  # Copies of messages that reached starboard.threshold stars
+  starboard: null
 
 roles:
   # Club board: admin level (/config, /module). Only editable here, not with /config.
@@ -250,6 +254,17 @@ knowledge:
           description: "Beginner-friendly CTF practice"
         - title: "CTFtime"
           url: "https://ctftime.org/"
+
+# Starboard module. The channel is channels.starboard.
+starboard:
+  # Stars needed to reach the starboard; the author's own star does not count.
+  # Also editable with /config set.
+  threshold: 3
+  # The reaction that counts as a star: a Unicode emoji or a custom one as <:name:id>
+  emoji: "⭐"
+  # Channel or category IDs whose messages never reach the starboard. Private and NSFW
+  # channels are always skipped.
+  ignored_channels: []
 
 # Time zone for dates typed in /event create and /announce (IANA name)
 timezone: "Europe/Warsaw"

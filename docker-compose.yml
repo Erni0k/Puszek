@@ -1,7 +1,9 @@
 services:
   puszek:
+    # Prebuilt image from GHCR (amd64 and arm64). PUSZEK_TAG in .env pins a version, e.g.
+    # sha-1a2b3c4. "docker compose build" builds from this checkout instead.
+    image: ghcr.io/erni0k/puszek:${PUSZEK_TAG:-latest}
     build: .
-    image: puszek:latest
     restart: unless-stopped
     env_file: .env
     environment:
@@ -17,3 +19,21 @@ services:
     security_opt:
       - no-new-privileges:true
     # No ports: the bot only makes outbound connections to Discord.
+
+  backup:
+    image: ghcr.io/erni0k/puszek-backup:${PUSZEK_TAG:-latest}
+    build: backup
+    restart: unless-stopped
+    env_file: backup.env
+    environment:
+      DATA_DIR: /data
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      # Read-write only so SQLite can take its read lock; the script never writes here.
+      - ./data:/data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

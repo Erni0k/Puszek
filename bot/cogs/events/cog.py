@@ -21,6 +21,7 @@ from bot.cogs.events.logic import (
     attendance_csv,
     attendance_rows,
     cancelled_embed,
+    check_bot_can_create_events,
     choice_name,
     due_reminder,
     event_embed,
@@ -254,8 +255,7 @@ class Events(commands.Cog):
             raise UserFacingError(str(exc)) from None
         validate_times(start_at, end_at, self.clock(), weekly=weekly)
         channel = self.announcement_channel(guild, announce_in)
-        if not guild.me.guild_permissions.manage_events:
-            raise UserFacingError("The bot needs the Manage Events permission.")
+        check_bot_can_create_events(guild.me.guild_permissions)
 
         await interaction.response.defer(ephemeral=True)
         async with self.bot.db() as session, session.begin():

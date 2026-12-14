@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
@@ -19,10 +20,13 @@ from pydantic import (
     Field,
     PositiveInt,
     SecretStr,
+    ValidationError,
     field_validator,
     model_validator,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from bot.core.http import DisallowedURLError, check_url
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
@@ -47,6 +51,9 @@ class Settings(BaseSettings):
     ticket_hash_salt: SecretStr | None = None
     # NVD API key for /cve: raises the lookup limit from 5 to 50 requests per 30 s.
     nvd_api_key: SecretStr | None = None
+    # Pinged every minute while the bot is connected to Discord (Healthchecks.io, Uptime
+    # Kuma push monitor or similar); the service alerts when the pings stop.
+    heartbeat_url: SecretStr | None = None
 
     @field_validator("discord_token")
     @classmethod
@@ -71,6 +78,19 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @field_validator("heartbeat_url")
+    @classmethod
+    def _https_heartbeat(cls, value: SecretStr | None) -> SecretStr | None:
+        url = value.get_secret_value().strip() if value is not None else ""
+        if not url:
+            return None
+        # The same rules the HTTP client applies, with the URL's own host allowed.
+        try:
+            check_url(url, [urlsplit(url).hostname or ""])
+        except DisallowedURLError:
+            raise ValueError("must be an https:// URL without credentials or a port") from None
+        return SecretStr(url)
+
     @field_validator("log_level", mode="before")
     @classmethod
     def _upper_log_level(cls, value: object) -> object:
@@ -78,10 +98,16 @@ class Settings(BaseSettings):
 
     def secret_values(self) -> list[str]:
         """Values that must never appear in logs or messages."""
-        optional = (self.ticket_hash_salt, self.nvd_api_key)
+        optional = (self.ticket_hash_salt, self.nvd_api_key, self.heartbeat_url)
         return [self.discord_token.get_secret_value()] + [
             secret.get_secret_value() for secret in optional if secret is not None
         ]
+
+    def heartbeat_hosts(self) -> list[str]:
+        """Host of ``heartbeat_url``, added to the HTTP allowlist."""
+        if self.heartbeat_url is None:
+            return []
+        return [urlsplit(self.heartbeat_url.get_secret_value()).hostname or ""]
 
 
 class _Strict(BaseModel):
@@ -111,6 +137,10 @@ class ChannelsConfig(_Strict):
     news: PositiveInt | None = None
     # New entries of the CISA Known Exploited Vulnerabilities catalog
     cve_alerts: PositiveInt | None = None
+    # Suggestions posted with /suggest
+    suggestions: PositiveInt | None = None
+    # Copies of messages that reached starboard.threshold stars
+    starboard: PositiveInt | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -608,6 +638,17 @@ class KnowledgeConfig(_Strict):
         return value
 
 
+class StarboardConfig(_Strict):
+    """Starboard module. The channel is ``channels.starboard``."""
+
+    # Stars from other members needed to reach the starboard (editable with /config)
+    threshold: int = Field(default=3, ge=1, le=100)
+    # The reaction that counts as a star (a Unicode emoji or <:name:id>)
+    emoji: str = Field(default="⭐", min_length=1, max_length=64)
+    # Channel or category IDs whose messages never reach the starboard
+    ignored_channels: list[PositiveInt] = Field(default_factory=list)
+
+
 class BotConfig(_Strict):
     """Server layout loaded from ``config.yaml``."""
 
@@ -625,6 +666,7 @@ class BotConfig(_Strict):
     tickets: TicketsConfig = Field(default_factory=TicketsConfig)
     feeds: FeedsConfig = Field(default_factory=FeedsConfig)
     knowledge: KnowledgeConfig = Field(default_factory=KnowledgeConfig)
+    starboard: StarboardConfig = Field(default_factory=StarboardConfig)
     # IANA time zone for dates typed in commands (events, scheduled announcements)
     timezone: str = "Europe/Warsaw"
 
@@ -644,6 +686,14 @@ class BotConfig(_Strict):
 
 class ConfigError(Exception):
     """Raised when the YAML config file is missing or invalid."""
+
+
+def describe_validation_error(exc: ValidationError) -> str:
+    """One line for a validation error of Settings or BotConfig."""
+    # Only field names and messages; never input values, which may contain secrets.
+    return "; ".join(
+        f"{'.'.join(str(p) for p in err['loc']) or '<root>'}: {err['msg']}" for err in exc.errors()
+    )
 
 
 def load_bot_config(path: Path) -> BotConfig:

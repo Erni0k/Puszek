@@ -28,3 +28,8 @@ data/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Backups
+backup.env
+*.age
+*.key

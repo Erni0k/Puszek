@@ -8,18 +8,11 @@ import sys
 
 from pydantic import ValidationError
 
-from bot.config import ConfigError, Settings, load_bot_config
+from bot.config import ConfigError, Settings, describe_validation_error, load_bot_config
 from bot.core.bot import PuszekBot
 from bot.core.logging import setup_logging
 
 log = logging.getLogger("bot")
-
-
-def _describe_validation_error(exc: ValidationError) -> str:
-    # Only field names and messages; never input values, which may contain secrets.
-    return "; ".join(
-        f"{'.'.join(str(p) for p in err['loc']) or '<root>'}: {err['msg']}" for err in exc.errors()
-    )
 
 
 async def _run(bot: PuszekBot, token: str) -> None:
@@ -31,7 +24,7 @@ def main() -> int:
     try:
         settings = Settings()  # type: ignore[call-arg]
     except ValidationError as exc:
-        print(f"Invalid environment settings: {_describe_validation_error(exc)}", file=sys.stderr)
+        print(f"Invalid environment settings: {describe_validation_error(exc)}", file=sys.stderr)
         return 2
 
     token = settings.discord_token.get_secret_value()
@@ -43,7 +36,7 @@ def main() -> int:
         log.error("%s", exc)
         return 2
     except ValidationError as exc:
-        log.error("Invalid %s: %s", settings.config_path, _describe_validation_error(exc))
+        log.error("Invalid %s: %s", settings.config_path, describe_validation_error(exc))
         return 2
 
     bot = PuszekBot(settings, config)
