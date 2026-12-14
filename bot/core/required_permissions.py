@@ -1,7 +1,7 @@
 """Discord permissions the bot asks for when invited, and which feature needs each one.
 
-This list is the source of the invite link (``python -m bot.tools.invite``) and of the
-permissions table in the README. Administrator is never on it.
+This list is the source of the invite link (``python -m bot.tools.invite``). The table in
+``docs/permissions.md`` must name every permission on it. Administrator is never on it.
 """
 
 from __future__ import annotations

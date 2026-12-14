@@ -18,7 +18,6 @@ from discord import app_commands
 from bot.config import BotConfig, Settings
 from bot.core.bot import PuszekBot
 from bot.core.permissions import StaffLevel, staff_checks
-from bot.core.required_permissions import CORE, REQUIRED_PERMISSIONS
 from bot.core.settings import SPECS
 
 if TYPE_CHECKING:
@@ -158,17 +157,6 @@ def render_settings() -> str:
     return _table(["Setting", "Type", "Default"], rows)
 
 
-def render_permissions() -> str:
-    rows = [
-        [
-            need.permission.replace("_", " ").title(),
-            "all modules" if CORE in need.features else ", ".join(f"`{f}`" for f in need.features),
-        ]
-        for need in REQUIRED_PERMISSIONS
-    ]
-    return _table(["Permission", "Needed by"], rows)
-
-
 def render_config_example() -> str:
     text = (ROOT / "config.example.yaml").read_text(encoding="utf-8")
     return f"```yaml\n{text.rstrip()}\n```"
@@ -178,7 +166,6 @@ GENERATORS: dict[str, Callable[[], str]] = {
     "commands": render_commands,
     "command-index": render_command_index,
     "settings": render_settings,
-    "permissions": render_permissions,
     "config-example": render_config_example,
 }
 
