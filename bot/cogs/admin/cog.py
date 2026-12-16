@@ -257,6 +257,7 @@ class ModuleGroup(app_commands.Group, name="module", description="Enable or disa
             title=Trusted(f"Module `{module}` {state}"),
             user=actor,
         )
+        await self.bot.sync_commands()
 
     @app_commands.command(name="enable", description="Enable a module.")
     @app_commands.describe(name="Module name")

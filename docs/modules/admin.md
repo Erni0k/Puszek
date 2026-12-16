@@ -12,6 +12,8 @@ These two modules are always on.
 | `/module list` | admin | Show which modules are on |
 | `/module enable name`, `/module disable name` | admin | Turn a module on or off |
 
+- **Disabled modules.** Their commands disappear from the command list on Discord and come back
+  when you enable the module.
 - **Checks.** The bot needs View Channel, Send Messages and Embed Links in a channel you set. It
   refuses roles with elevated permissions, staff roles and roles above its own or yours.
 - **Log.** `channels.server_log` gets an entry for every changed setting.

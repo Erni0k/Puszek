@@ -12,6 +12,8 @@ from sqlalchemy.exc import OperationalError
 
 from bot.config import BotConfig, Settings
 from bot.core.logging import REDACTED, SecretRedactingFilter, setup_logging
+from bot.core.modules import command_module
+from bot.db.base import Base
 
 
 def test_import_main_without_token() -> None:
@@ -75,6 +77,40 @@ def test_allowed_mentions(bot) -> None:
 async def test_cogs_autoload(bot) -> None:
     await bot.load_cogs()
     assert "System" in bot.cogs
+    await bot.engine.dispose()
+
+
+async def test_every_command_belongs_to_a_module(bot) -> None:
+    await bot.load_cogs()
+    modules = {command.name: command_module(command) for command in bot.tree.get_commands()}
+    assert None not in modules.values()
+    assert modules["tickets"] == "tickets"
+    assert modules["tag"] == "knowledge"
+    await bot.engine.dispose()
+
+
+async def test_module_toggle_hides_and_shows_commands(bot) -> None:
+    async with bot.engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    await bot.load_cogs()
+    bot.tree.sync = AsyncMock(return_value=[])
+    bot.modlog.send = AsyncMock()
+    interaction = MagicMock(user=MagicMock(spec=discord.Member, id=10))
+    interaction.response.send_message = AsyncMock()
+    module_group = bot.tree.get_command("module")
+    everything = {command.name for command in bot.tree.get_commands()}
+
+    def visible() -> set[str]:
+        return {command.name for command in bot.tree.get_commands(guild=discord.Object(id=42))}
+
+    disable = module_group.get_command("disable")
+    await disable.callback(module_group, interaction, "knowledge")
+    assert everything - visible() == {"tag", "tags", "resources"}
+
+    enable = module_group.get_command("enable")
+    await enable.callback(module_group, interaction, "knowledge")
+    assert visible() == everything
+    assert bot.tree.sync.await_count == 2
     await bot.engine.dispose()
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from discord import app_commands
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -13,6 +14,8 @@ PROTECTED_MODULES = frozenset({"admin", "system"})
 
 _PREFIX = f"{cogs.__name__}."
 
+AnyCommand = app_commands.Command | app_commands.Group | app_commands.ContextMenu
+
 
 def module_of(obj: object) -> str | None:
     """Return the module name (``bot.cogs.<name>``) an object's class belongs to."""
@@ -20,6 +23,13 @@ def module_of(obj: object) -> str | None:
     if not path.startswith(_PREFIX):
         return None
     return path[len(_PREFIX) :].split(".", 1)[0]
+
+
+def command_module(command: AnyCommand) -> str | None:
+    """Return the module a top-level app command or group belongs to."""
+    if isinstance(command, app_commands.Group):
+        command = next(c for c in command.walk_commands() if isinstance(c, app_commands.Command))
+    return module_of(getattr(command, "binding", None))
 
 
 class ModuleRegistry:

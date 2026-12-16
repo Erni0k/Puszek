@@ -15,7 +15,7 @@ from bot.core.cooldowns import Cooldowns
 from bot.core.errors import report_error
 from bot.core.http import HttpClient
 from bot.core.modlog import ModLog
-from bot.core.modules import ModuleRegistry
+from bot.core.modules import ModuleRegistry, command_module
 from bot.core.settings import SettingsStore
 from bot.core.tree import PuszekTree
 from bot.db.base import create_engine, create_session_factory
@@ -100,8 +100,15 @@ class PuszekBot(commands.Bot):
     async def setup_hook(self) -> None:
         await self.load_state()
         await self.load_cogs()
+        await self.sync_commands()
+
+    async def sync_commands(self) -> None:
+        """Show the commands of enabled modules on the home guild and hide the others."""
         guild = discord.Object(id=self.home_guild_id)
-        self.tree.copy_global_to(guild=guild)
+        self.tree.clear_commands(guild=guild)
+        for command in self.tree.get_commands():
+            if self.modules.is_enabled(command_module(command)):
+                self.tree.add_command(command, guild=guild)
         synced = await self.tree.sync(guild=guild)
         log.info("Synced %d application commands to home guild", len(synced))
 

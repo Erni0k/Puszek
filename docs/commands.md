@@ -17,7 +17,8 @@ bot's code.
   | `/suggest` | 3 per hour |
   | `/backup create` | 2 per hour |
 
-- **Disabled modules.** Commands of a module turned off with `/module disable` do not work.
+- **Disabled modules.** Commands of a module turned off with `/module disable` do not work
+  and are not shown on Discord.
 
 ## All commands
 
