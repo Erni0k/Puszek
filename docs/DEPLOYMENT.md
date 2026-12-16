@@ -439,6 +439,9 @@ and messages the team owner. The bot is then offline until step 2.
 - Push to `main`: published as `latest` and `sha-<commit>`.
 - Tag `v1.2.3`: published as `1.2.3` and `1.2`.
 
+The workflow pulls Docker Hub images through `mirror.gcr.io`, because Docker Hub limits pulls from
+GitHub's runners.
+
 The workflow uses only the built-in `GITHUB_TOKEN`, so there are no other secrets to set.
 The images contain no secrets. The bot's Dockerfile copies only `pyproject.toml`,
 `uv.lock`, `alembic.ini` and `bot/`, and `.dockerignore` keeps `.env`, `config.yaml`,
