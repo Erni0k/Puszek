@@ -21,12 +21,15 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.drop_table("suggestions_votes")
-    op.drop_table("suggestions_suggestions")
-    op.drop_table("knowledge_tags")
-    op.drop_table("starboard_entries")
-    op.drop_table("tickets_tickets")
-    op.drop_table("tickets_anonymous_reports")
+    # Overwrite the dropped rows. SQLite would otherwise keep them in the file and in backups.
+    # VACUUM also removes them, but needs more temporary space than the container may have.
+    op.execute("PRAGMA secure_delete = ON")
+    op.drop_table("suggestions_votes", if_exists=True)
+    op.drop_table("suggestions_suggestions", if_exists=True)
+    op.drop_table("knowledge_tags", if_exists=True)
+    op.drop_table("starboard_entries", if_exists=True)
+    op.drop_table("tickets_tickets", if_exists=True)
+    op.drop_table("tickets_anonymous_reports", if_exists=True)
 
 
 def downgrade() -> None:
