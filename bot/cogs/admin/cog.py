@@ -26,7 +26,7 @@ from bot.core.settings import (
     get_spec,
     parse_value,
 )
-from bot.utils.embeds import Trusted, escape_user_text, info_embed, success_embed
+from bot.utils.embeds import Trusted, escape_user_text, info_embed, success_embed, warning_embed
 
 if TYPE_CHECKING:
     from bot.core.bot import PuszekBot
@@ -247,17 +247,24 @@ class ModuleGroup(app_commands.Group, name="module", description="Enable or disa
     async def _toggle(self, interaction: discord.Interaction, name: str, enabled: bool) -> None:
         _guild, actor = _actor(interaction)
         module = self._check_module(name)
-        await self.bot.modules.set_enabled(module, enabled, actor_id=actor.id)
+        await interaction.response.defer(ephemeral=True)
+        synced = await self.bot.set_module_enabled(module, enabled, actor_id=actor.id)
         state = "enabled" if enabled else "disabled"
-        await interaction.response.send_message(
-            embed=success_embed(Trusted(f"Module `{module}` {state}")), ephemeral=True
-        )
+        title = Trusted(f"Module `{module}` {state}")
+        if synced:
+            embed = success_embed(title)
+        else:
+            embed = warning_embed(
+                title,
+                "The change is saved, but Discord did not update the command list. "
+                "Run the same command again to retry.",
+            )
+        await interaction.followup.send(embed=embed, ephemeral=True)
         await self.bot.modlog.send(
             LogChannel.SERVER,
-            title=Trusted(f"Module `{module}` {state}"),
+            title=title,
             user=actor,
         )
-        await self.bot.sync_commands()
 
     @app_commands.command(name="enable", description="Enable a module.")
     @app_commands.describe(name="Module name")

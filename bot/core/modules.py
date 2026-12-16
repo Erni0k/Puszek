@@ -17,19 +17,20 @@ _PREFIX = f"{cogs.__name__}."
 AnyCommand = app_commands.Command | app_commands.Group | app_commands.ContextMenu
 
 
-def module_of(obj: object) -> str | None:
-    """Return the module name (``bot.cogs.<name>``) an object's class belongs to."""
-    path = type(obj).__module__
-    if not path.startswith(_PREFIX):
+def _module_name(path: str | None) -> str | None:
+    if path is None or not path.startswith(_PREFIX):
         return None
     return path[len(_PREFIX) :].split(".", 1)[0]
 
 
+def module_of(obj: object) -> str | None:
+    """Return the module name (``bot.cogs.<name>``) an object's class belongs to."""
+    return _module_name(type(obj).__module__)
+
+
 def command_module(command: AnyCommand) -> str | None:
-    """Return the module a top-level app command or group belongs to."""
-    if isinstance(command, app_commands.Group):
-        command = next(c for c in command.walk_commands() if isinstance(c, app_commands.Command))
-    return module_of(getattr(command, "binding", None))
+    """Return the module an app command, group or context menu is defined in."""
+    return _module_name(command.module)
 
 
 class ModuleRegistry:

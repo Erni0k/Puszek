@@ -13,7 +13,7 @@ from bot.core.errors import (
     UserFacingError,
     handle_interaction_error,
 )
-from bot.core.modules import module_of
+from bot.core.modules import command_module
 from bot.core.permissions import staff_checks
 
 if TYPE_CHECKING:
@@ -30,10 +30,10 @@ class PuszekTree(app_commands.CommandTree):
         if interaction.guild_id != bot.home_guild_id:
             raise UserFacingError("This bot only works on its home server.")
 
-        command = interaction.command
-        binding = getattr(command, "binding", None)
-        if binding is not None and not bot.modules.is_enabled_for(binding):
-            raise ModuleDisabledError(module_of(binding))
+        if interaction.command is not None:
+            module = command_module(interaction.command)
+            if not bot.modules.is_enabled(module):
+                raise ModuleDisabledError(module)
 
         if interaction.type is discord.InteractionType.autocomplete:
             return self.may_autocomplete(interaction)

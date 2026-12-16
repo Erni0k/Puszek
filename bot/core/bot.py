@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import pkgutil
 import sys
 
+import aiohttp
 import discord
 from discord.ext import commands
 
@@ -68,6 +70,7 @@ class PuszekBot(commands.Bot):
         self.db = create_session_factory(self.engine)
         self.settings_store = SettingsStore(self.db, config)
         self.modules = ModuleRegistry(self.db)
+        self._module_lock = asyncio.Lock()
         self.modlog = ModLog(self)
         self.cooldowns = Cooldowns(self)
         self.web = HttpClient(
@@ -109,6 +112,21 @@ class PuszekBot(commands.Bot):
                 self.tree.add_command(command, guild=guild)
         synced = await self.tree.sync(guild=guild)
         log.info("Synced %d application commands to home guild", len(synced))
+
+    async def set_module_enabled(self, module: str, enabled: bool, *, actor_id: int) -> bool:
+        """Store a module's state and update the command list on Discord.
+
+        Returns ``False`` if the state was saved but Discord did not take the new list. One
+        change runs at a time, so an older list cannot overwrite a newer one.
+        """
+        async with self._module_lock:
+            await self.modules.set_enabled(module, enabled, actor_id=actor_id)
+            try:
+                await self.sync_commands()
+            except (discord.DiscordException, aiohttp.ClientError, OSError) as error:
+                await report_error(self, error, f"command sync for module {module}")
+                return False
+        return True
 
     async def leave_if_foreign(self, guild: discord.Guild) -> bool:
         """Leave ``guild`` unless it is the configured home guild."""
