@@ -72,7 +72,7 @@ tests.
 | --- | --- |
 | Command checks | Every command outside a fixed public list has a `require_staff` check. `tests/test_security.py` fails when a new command has none. The moderation service calls `ensure_can_act_on` for every action on a person. |
 | Privilege escalation | `/config` cannot change staff roles, cooldowns or HTTP settings. Role panels refuse staff, elevated, managed and onboarding roles when a role is added and on every click. |
-| Pings | The default `AllowedMentions` blocks `@everyone`, `@here` and roles. No code turns `everyone` on. Only board alerts and the role an admin picks in `/announce` can ping a role. User text is escaped before it goes into an embed. |
+| Pings | The default `AllowedMentions` blocks `@everyone`, `@here` and roles. No code turns `everyone` on. Only board alerts and the role an admin picks in `/announce` can ping a role. User text is escaped before it goes into an embed or a card. Mentions in cards can ping, unlike in embeds, so `send_card` turns all mentions off. |
 | Persistent views | A `custom_id` is only a hint. Panels, polls and events are looked up in the database and compared with the message and the server. Rights are checked on every click. |
 | SQL | All queries use the ORM with bound parameters. The only raw SQL is a constant in an index definition. |
 | SSRF | Only `bot/core/http.py` creates an HTTP session. It allows HTTPS to hosts on the allowlist and checks each redirect. The bot never requests a URL from a member. It resolves invite codes through the Discord API. |

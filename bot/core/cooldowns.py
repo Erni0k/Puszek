@@ -110,11 +110,8 @@ def check_component(source: object, interaction: discord.Interaction[Any]) -> bo
     return True
 
 
-class CooldownView(discord.ui.View):
-    """Base view for every module: per-user rate limit and the global error handler.
-
-    Subclasses that override ``interaction_check`` must call ``super()`` first.
-    """
+class _ViewChecks:
+    """The checks and the error handler shared by both kinds of view."""
 
     async def interaction_check(self, interaction: discord.Interaction[Any]) -> bool:
         return check_component(self, interaction)
@@ -123,6 +120,17 @@ class CooldownView(discord.ui.View):
         self, interaction: discord.Interaction[Any], error: Exception, item: discord.ui.Item[Any]
     ) -> None:
         await handle_interaction_error(interaction, error)
+
+
+class CooldownView(_ViewChecks, discord.ui.View):
+    """Base view for every module: per-user rate limit and the global error handler.
+
+    Subclasses that override ``interaction_check`` must call ``super()`` first.
+    """
+
+
+class CooldownLayout(_ViewChecks, discord.ui.LayoutView):
+    """:class:`CooldownView` for messages built from cards (see ``bot.utils.cards``)."""
 
 
 class ModuleModal(discord.ui.Modal):

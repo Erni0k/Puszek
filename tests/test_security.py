@@ -91,4 +91,10 @@ def test_source_rules(name: str) -> None:
             everyone = next((k.value for k in call.keywords if k.arg == "everyone"), None)
             assert isinstance(everyone, ast.Constant), f"{name}:{call.lineno}"
             assert everyone.value is False, f"{name}:{call.lineno}"
+    for node in ast.walk(ast.parse(source)):
+        # The base classes check the guild, the module state and the rate limit.
+        if isinstance(node, ast.ClassDef) and name != "core/cooldowns.py":
+            bases = {ast.unparse(base) for base in node.bases}
+            unchecked = {"discord.ui.View", "discord.ui.LayoutView", "discord.ui.Modal"}
+            assert not bases & unchecked, f"{name}:{node.lineno}"
     assert not re.search(r"AllowedMentions\.all\(", source)

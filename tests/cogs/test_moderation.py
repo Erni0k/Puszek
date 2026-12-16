@@ -10,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import func, select
 
-from bot.cogs.moderation.cog import Moderation, parse_duration_option, summarize
+from bot.cogs.moderation.cog import Moderation, parse_duration_option
 from bot.cogs.moderation.models import ModCase, SavedOverwrite, TempBan
 from bot.cogs.moderation.purge import PurgeFilter
 from bot.cogs.moderation.service import (
@@ -23,10 +23,19 @@ from bot.cogs.moderation.service import (
     lock_overwrite,
     missing_lock_permissions,
 )
+from bot.cogs.moderation.views import (
+    CaseView,
+    HistoryView,
+    ReasonModal,
+    Subject,
+    result_notes,
+    result_view,
+)
 from bot.config import BotConfig, EscalationStep, ModerationConfig, load_bot_config
 from bot.core.errors import MissingStaffLevelError, UserFacingError
 from bot.core.permissions import staff_checks
 from bot.db.base import Base, create_engine, create_session_factory
+from bot.utils.cards import NO_MENTIONS
 from bot.utils.time import parse_duration
 
 NOW = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
@@ -331,7 +340,7 @@ async def test_dm_failure_is_recorded(service, guild, mod, target) -> None:
     result = await service.warn(guild, mod, target, "spam")
     assert result.dm_sent is False
     assert (await all_cases(service.db))[0].dm_sent is False
-    assert "could not be notified" in summarize(result, "Warned.")
+    assert "could not be notified" in result_notes(result)[0]
 
 
 async def test_kick_dm_is_sent_before_kick(service, guild, mod, target) -> None:
@@ -924,6 +933,159 @@ async def test_channel_commands_need_a_visible_channel(bot, guild, mod, name) ->
         await getattr(cog, name).callback(cog, interaction, 5, channel=channel)
     channel.edit.assert_not_awaited()
     channel.permissions_for.assert_called_with(mod)
+
+
+# --- cards -------------------------------------------------------------------------------
+
+
+def card_text(view: discord.ui.LayoutView) -> str:
+    return "\n".join(
+        item.content for item in view.walk_children() if isinstance(item, discord.ui.TextDisplay)
+    )
+
+
+def buttons(view: discord.ui.LayoutView) -> dict[str, discord.ui.Button]:
+    return {i.label: i for i in view.walk_children() if isinstance(i, discord.ui.Button)}
+
+
+def click(user, guild, *, client=None) -> MagicMock:
+    interaction = MagicMock(user=user, guild=guild, guild_id=GUILD_ID)
+    if client is not None:
+        interaction.client = client
+    interaction.response.is_done.return_value = False
+    for name in ("send_message", "edit_message", "send_modal", "defer"):
+        setattr(interaction.response, name, AsyncMock())
+    interaction.edit_original_response = AsyncMock()
+    return interaction
+
+
+SUBJECT = Subject(20, "troublemaker", "https://cdn.discordapp.com/a.png")
+
+
+async def test_command_replies_with_a_result_card(bot, guild, mod, target) -> None:
+    target.display_avatar.url = "https://cdn.discordapp.com/a.png"
+    interaction = click(mod, guild)
+    interaction.response.is_done.return_value = True
+    interaction.followup.send = AsyncMock()
+    cog = Moderation(bot)
+    await cog.kick.callback(cog, interaction, target, "spam in #general")
+    kwargs = interaction.followup.send.await_args.kwargs
+    text = card_text(kwargs["view"])
+    assert "Member kicked" in text and "<@20>" in text and "spam in" in text and "Case #1" in text
+    assert list(buttons(kwargs["view"])) == ["Edit reason", "History"]
+    assert kwargs["ephemeral"] is True
+    assert kwargs["allowed_mentions"] is NO_MENTIONS
+
+
+async def test_result_card_shows_the_escalation(service, guild, mod, target) -> None:
+    target.display_avatar.url = "https://cdn.discordapp.com/a.png"
+    for _ in range(3):
+        result = await service.warn(guild, mod, target, "spam")
+    text = card_text(result_view(service, result, target))
+    assert "Member warned" in text and "timeout applied (case #4)" in text
+
+
+async def test_longest_note_fits_in_a_card(service, guild, mod, target) -> None:
+    await service.note(guild, mod, target, "@" * 1000)
+    case = await service.get_case(1)
+    view = CaseView(service, case, SUBJECT)
+    assert view.content_length() <= 4000
+    assert card_text(view).count("@\u200b") == 1000
+    assert "Edit note" in buttons(view)
+
+
+async def test_case_view_of_a_user_who_left(bot, service, guild, mod, target) -> None:
+    await service.ban(guild, mod, target, "**bold** <@&5>", duration=timedelta(days=7))
+    bot.get_user = lambda user_id: None
+    interaction = click(mod, guild)
+    cog = Moderation(bot)
+    await cog.case_view.callback(cog, interaction, 1)
+    view = interaction.response.send_message.await_args.kwargs["view"]
+    text = card_text(view)
+    assert "Ban" in text and "7d" in text and "DM delivered" in text
+    assert "<@&5>" not in text and "**bold**" not in text
+    assert not [i for i in view.walk_children() if isinstance(i, discord.ui.Thumbnail)]
+
+
+async def test_history_pages(service, guild, mod, target) -> None:
+    for number in range(1, 22):
+        await service.note(guild, mod, target, f"note {number}")
+    view = HistoryView(service, SUBJECT, await service.history_page(target.id))
+    assert "note 21" in card_text(view) and "note 11" not in card_text(view)
+    assert "Page 1 of 3" in card_text(view) and "Note: 21" in card_text(view)
+    assert buttons(view)["Newer"].disabled and not buttons(view)["Older"].disabled
+
+    interaction = click(mod, guild)
+    await buttons(view)["Older"].callback(interaction)
+    kwargs = interaction.response.edit_message.await_args.kwargs
+    assert "note 11" in card_text(kwargs["view"]) and "Page 2 of 3" in card_text(kwargs["view"])
+    assert kwargs["allowed_mentions"] is NO_MENTIONS
+
+    last = HistoryView(service, SUBJECT, await service.history_page(target.id, 99))
+    assert last.page.number == 3 and buttons(last)["Older"].disabled
+
+
+async def test_longest_history_page_fits_in_a_card(service, guild, mod, target) -> None:
+    for _ in range(11):
+        await service.note(guild, mod, target, "@" * 1000)
+    subject = Subject(20, "_" * 100, SUBJECT.avatar_url)
+    view = HistoryView(service, subject, await service.history_page(target.id))
+    assert view.content_length() <= 4000
+    assert card_text(view).count("📝") == 10
+
+
+async def test_empty_history_has_no_buttons(service) -> None:
+    view = HistoryView(service, SUBJECT, await service.history_page(20))
+    assert "No cases." in card_text(view) and not buttons(view)
+
+
+async def test_history_button(service, guild, mod, target) -> None:
+    result = await service.warn(guild, mod, target, "spam")
+    interaction = click(mod, guild)
+    await buttons(CaseView(service, result.case, SUBJECT))["History"].callback(interaction)
+    kwargs = interaction.response.send_message.await_args.kwargs
+    assert "Moderation history" in card_text(kwargs["view"]) and kwargs["ephemeral"] is True
+
+
+async def test_edit_reason_button_updates_the_card(service, guild, mod, target) -> None:
+    result = await service.warn(guild, mod, target, "old reason")
+    await service.edit_reason(guild, mod, 1, "edited meanwhile")
+    view = CaseView(service, result.case, SUBJECT, title="Member warned")
+    interaction = click(mod, guild)
+    await buttons(view)["Edit reason"].callback(interaction)
+    modal = interaction.response.send_modal.await_args.args[0]
+    assert modal.reason.default == "edited meanwhile"
+
+    modal.reason._value = "new reason"
+    submit = click(mod, guild)
+    await modal.on_submit(submit)
+    assert (await service.get_case(1)).reason == "new reason"
+    text = card_text(submit.edit_original_response.await_args.kwargs["view"])
+    assert "new reason" in text and "Member warned" in text and "Edited by <@10>" in text
+
+
+async def test_edit_reason_button_keeps_the_hierarchy(service, guild, mod) -> None:
+    owner = make_member(OWNER_ID, 100, guild)
+    guild.get_member.return_value = mod
+    result = await service.warn(guild, owner, mod, "about the moderator")
+    modal = ReasonModal(CaseView(service, result.case, SUBJECT), result.case)
+    modal.reason._value = "nothing happened"
+    with pytest.raises(UserFacingError, match="yourself"):
+        await modal.on_submit(click(mod, guild))
+    assert (await service.get_case(1)).reason == "about the moderator"
+
+
+async def test_buttons_and_form_check_the_staff_level(bot, service, guild, mod, target) -> None:
+    bot.cooldowns = SimpleNamespace(buttons=SimpleNamespace(hit=lambda user_id: 0))
+    result = await service.warn(guild, mod, target, "spam")
+    case_view = CaseView(service, result.case, SUBJECT)
+    history = HistoryView(service, SUBJECT, await service.history_page(20))
+    for source in (case_view, history, ReasonModal(case_view, result.case)):
+        mod.roles = [SimpleNamespace(id=MOD_ROLE)]
+        assert await source.interaction_check(click(mod, guild, client=bot))
+        mod.roles = []
+        with pytest.raises(MissingStaffLevelError):
+            await source.interaction_check(click(mod, guild, client=bot))
 
 
 # --- service access ----------------------------------------------------------------------
