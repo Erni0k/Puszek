@@ -264,7 +264,7 @@ class ModerationConfig(_Strict):
     escalation_window_days: PositiveInt = 30
     escalation: list[EscalationStep] = Field(default_factory=_default_escalation)
     appeal_message: str = Field(
-        default=("If you think this was a mistake, you can appeal by contacting a board member."),
+        default="If you think this was a mistake, you can appeal by contacting a board member.",
         min_length=1,
         max_length=1000,
     )

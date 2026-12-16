@@ -120,27 +120,6 @@ def with_actor(entry: LogEntry, actor: discord.abc.User | None) -> LogEntry:
     )
 
 
-# --- ignore rules ------------------------------------------------------------------------
-
-
-def channel_ids(channel: Any) -> set[int]:
-    """The channel's ID plus its parent channel (threads) and category IDs."""
-    ids = {channel.id}
-    for attr in ("parent_id", "category_id"):
-        value = getattr(channel, attr, None)
-        if isinstance(value, int):
-            ids.add(value)
-    parent = getattr(channel, "parent", None)
-    category_id = getattr(parent, "category_id", None)
-    if isinstance(category_id, int):
-        ids.add(category_id)
-    return ids
-
-
-def is_ignored_channel(channel: Any, ignored: Iterable[int]) -> bool:
-    return not channel_ids(channel).isdisjoint(ignored)
-
-
 # --- message log -------------------------------------------------------------------------
 
 

@@ -19,6 +19,7 @@ from bot.cogs.logging import formatting as fmt
 from bot.cogs.logging.formatting import LogEntry
 from bot.cogs.logging.models import LogEvent
 from bot.core.errors import report_error
+from bot.utils.channels import in_channels
 
 if TYPE_CHECKING:
     from bot.core.bot import PuszekBot
@@ -88,7 +89,7 @@ class Logging(commands.Cog):
         return self.bot.modules.is_enabled_for(self)
 
     def ignored_channel(self, channel: Any) -> bool:
-        return fmt.is_ignored_channel(channel, self.options.ignored_channels)
+        return in_channels(channel, self.options.ignored_channels)
 
     def ignored_message(self, message: discord.Message) -> bool:
         return self.ignored_member(message.author) or self.ignored_channel(message.channel)

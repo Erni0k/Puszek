@@ -159,20 +159,6 @@ def test_ignore_bots(ignore_bots) -> None:
     assert not cog.ignored_message(make_message(author=make_user()))
 
 
-@pytest.mark.parametrize(
-    "channel",
-    [
-        make_channel(700),
-        make_channel(501, parent_id=700),  # thread in an ignored channel
-        make_channel(502, category_id=700),  # channel in an ignored category
-        make_channel(503, parent_id=600, parent=SimpleNamespace(category_id=700)),
-    ],
-)
-def test_ignored_channels(channel) -> None:
-    assert fmt.is_ignored_channel(channel, [700])
-    assert not fmt.is_ignored_channel(channel, [999])
-
-
 # --- member log --------------------------------------------------------------------------
 
 

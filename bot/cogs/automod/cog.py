@@ -12,7 +12,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import aiohttp
 import discord
@@ -29,6 +29,7 @@ from bot.core.errors import UserFacingError, report_error
 from bot.core.http import HttpError
 from bot.core.modlog import LogChannel
 from bot.core.permissions import StaffLevel, require_staff, staff_level
+from bot.utils.channels import in_channels
 from bot.utils.embeds import Colour, Field, Trusted, info_embed, success_embed, truncate
 from bot.utils.secrets import KIND_LABELS, secret_kinds
 
@@ -65,23 +66,6 @@ class Violation:
     dm: str | None = None
     # Whether the message content may appear in the mod log.
     show_content: bool = True
-
-
-def channel_scope_ids(channel: Any) -> set[int]:
-    """The channel, its parent (for threads) and its category."""
-    ids = {channel.id}
-    parent = getattr(channel, "parent", None)
-    if getattr(channel, "parent_id", None):
-        ids.add(channel.parent_id)
-    for source in (channel, parent):
-        category_id = getattr(source, "category_id", None) if source is not None else None
-        if category_id:
-            ids.add(category_id)
-    return ids
-
-
-def in_channels(channel: Any, configured: Iterable[int]) -> bool:
-    return bool(channel_scope_ids(channel).intersection(configured))
 
 
 def message_text(message: discord.Message) -> str:

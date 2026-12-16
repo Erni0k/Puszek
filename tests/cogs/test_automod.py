@@ -9,7 +9,7 @@ import pytest
 
 from bot.cogs.automod import cog as automod_cog
 from bot.cogs.automod import detectors as det
-from bot.cogs.automod.cog import Automod, channel_scope_ids, in_channels
+from bot.cogs.automod.cog import Automod
 from bot.cogs.automod.native import RULE_PREFIX, desired_rules, sync_rules
 from bot.config import BotConfig, NativeAutomodConfig
 from bot.core.errors import UserFacingError
@@ -385,13 +385,6 @@ def setup(db, monkeypatch):
         cog=cog, bot=bot, clock=clock, channels=channels, guild=guild, member=member,
         service=service,
     )  # fmt: skip
-
-
-def test_channel_scope() -> None:
-    thread = SimpleNamespace(id=1, parent_id=2, parent=SimpleNamespace(category_id=3))
-    assert channel_scope_ids(thread) == {1, 2, 3}
-    assert in_channels(make_channel(10, CATEGORY), [CATEGORY])
-    assert not in_channels(make_channel(10, None), [CATEGORY])
 
 
 async def test_exemptions(setup) -> None:
