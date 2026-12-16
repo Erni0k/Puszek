@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import enum
 import logging
+import math
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -38,6 +39,8 @@ AnyUser = discord.Member | discord.User
 MAX_TIMEOUT = timedelta(minutes=MAX_TIMEOUT_MINUTES)
 AUDIT_REASON_LIMIT = 512
 REASON_LIMIT = 500
+NOTE_LIMIT = 1000
+HISTORY_PAGE_SIZE = 10
 
 
 class Action(enum.StrEnum):
@@ -60,6 +63,29 @@ ACTION_LABELS = {
     Action.UNBAN: "Unban",
     Action.SOFTBAN: "Softban",
     Action.NOTE: "Note",
+}
+
+# Titles of the confirmation a moderator gets, e.g. "Member kicked".
+ACTION_HEADLINES = {
+    Action.WARN: "Member warned",
+    Action.TIMEOUT: "Member timed out",
+    Action.UNTIMEOUT: "Timeout removed",
+    Action.KICK: "Member kicked",
+    Action.BAN: "User banned",
+    Action.UNBAN: "User unbanned",
+    Action.SOFTBAN: "Member softbanned",
+    Action.NOTE: "Note added",
+}
+
+ACTION_ICONS = {
+    Action.WARN: "⚠️",
+    Action.TIMEOUT: "⏳",
+    Action.UNTIMEOUT: "🔓",
+    Action.KICK: "👢",
+    Action.BAN: "🔨",
+    Action.UNBAN: "🔓",
+    Action.SOFTBAN: "🧹",
+    Action.NOTE: "📝",
 }
 
 ACTION_COLOURS = {
@@ -185,8 +211,17 @@ def timestamp(value: datetime, style: str = "f") -> Trusted:
     return Trusted(f"<t:{int(as_utc(value).timestamp())}:{style}>")
 
 
+def duration_text(case: ModCase) -> Trusted | None:
+    """How long the action lasts, or ``None`` if it has no duration."""
+    if case.duration_seconds:
+        duration = timedelta(seconds=case.duration_seconds)
+        until = as_utc(case.created_at) + duration
+        return Trusted(f"{format_duration(duration)} (until {timestamp(until)})")
+    return Trusted("Permanent") if case.action == Action.BAN else None
+
+
 def case_fields(case: ModCase) -> list[Field]:
-    """Embed fields describing a case (for /case and the mod log)."""
+    """Embed fields describing a case (for the mod log)."""
     moderator = Trusted(f"<@{case.moderator_id}>")
     if case.automatic:
         moderator = Trusted(f"{moderator} (automatic)")
@@ -194,14 +229,9 @@ def case_fields(case: ModCase) -> list[Field]:
         ("User", mention_with_name(case.user_id, case.user_name), True),
         ("Moderator", moderator, True),
     ]
-    if case.duration_seconds:
-        duration = timedelta(seconds=case.duration_seconds)
-        until = as_utc(case.created_at) + duration
-        fields.append(
-            ("Duration", Trusted(f"{format_duration(duration)} (until {timestamp(until)})"), True)
-        )
-    elif case.action == Action.BAN:
-        fields.append(("Duration", "Permanent", True))
+    duration = duration_text(case)
+    if duration is not None:
+        fields.append(("Duration", duration, True))
     fields.append(("Reason", case.reason, False))
     if case.dm_sent is not None:
         fields.append(("DM", "Delivered" if case.dm_sent else "Could not be delivered", True))
@@ -220,13 +250,6 @@ def case_title(case: ModCase) -> str:
     return f"Case #{case.id} | {ACTION_LABELS.get(Action(case.action), case.action)}"
 
 
-def history_line(case: ModCase) -> Trusted:
-    """One line of /history: number, action, date and a shortened reason."""
-    label = ACTION_LABELS.get(Action(case.action), case.action)
-    reason = escape_user_text(truncate(case.reason.replace("\n", " "), 80))
-    return Trusted(f"**#{case.id}** {label} {timestamp(case.created_at, 'd')}: {reason}")
-
-
 # --- results -----------------------------------------------------------------------------
 
 
@@ -237,6 +260,18 @@ class ActionResult:
     # Set for warnings that triggered an escalation step.
     escalation: ActionResult | None = None
     escalation_error: str | None = None
+
+
+@dataclass(frozen=True)
+class HistoryPage:
+    """One page of a user's cases, newest first, with totals over all of them."""
+
+    cases: list[ModCase]
+    counts: dict[str, int]
+    recent_warns: int
+    window_days: int
+    number: int
+    pages: int
 
 
 @dataclass
@@ -343,7 +378,7 @@ class ModerationService:
         async with self.db() as session, session.begin():
             await session.execute(delete(ModCase).where(ModCase.id == case_id))
 
-    async def cases_for(self, user_id: int, limit: int = 20) -> list[ModCase]:
+    async def cases_for(self, user_id: int, limit: int = 20, offset: int = 0) -> list[ModCase]:
         """The user's most recent cases, newest first."""
         async with self.db() as session:
             rows = await session.scalars(
@@ -351,8 +386,26 @@ class ModerationService:
                 .where(ModCase.user_id == user_id)
                 .order_by(ModCase.id.desc())
                 .limit(limit)
+                .offset(offset)
             )
             return list(rows)
+
+    async def history_page(self, user_id: int, number: int = 1) -> HistoryPage:
+        """Page ``number`` (from 1) of the user's cases; out of range gives the nearest one."""
+        counts = await self.action_counts(user_id)
+        pages = max(1, math.ceil(sum(counts.values()) / HISTORY_PAGE_SIZE))
+        number = min(max(number, 1), pages)
+        window = self.options.escalation_window_days
+        return HistoryPage(
+            cases=await self.cases_for(
+                user_id, HISTORY_PAGE_SIZE, (number - 1) * HISTORY_PAGE_SIZE
+            ),
+            counts=counts,
+            recent_warns=await self.count_warns(user_id, self.clock() - timedelta(days=window)),
+            window_days=window,
+            number=number,
+            pages=pages,
+        )
 
     async def action_counts(self, user_id: int) -> dict[str, int]:
         async with self.db() as session:

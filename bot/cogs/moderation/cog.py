@@ -14,21 +14,20 @@ from sqlalchemy import delete
 from bot.cogs.moderation.models import TempBan
 from bot.cogs.moderation.purge import PurgeFilter, protected_channel_ids
 from bot.cogs.moderation.service import (
-    ACTION_COLOURS,
+    NOTE_LIMIT,
+    REASON_LIMIT,
     ActionResult,
     LockResult,
     ModerationService,
-    as_utc,
-    case_fields,
-    case_title,
-    history_line,
 )
+from bot.cogs.moderation.views import CaseView, HistoryView, Subject, result_view
 from bot.core.cooldowns import user_cooldown
 from bot.core.errors import UserFacingError, report_error
 from bot.core.modlog import LogChannel
 from bot.core.permissions import StaffLevel, require_staff
-from bot.utils.embeds import Colour, Trusted, info_embed, make_embed, success_embed
-from bot.utils.time import format_duration, parse_duration
+from bot.utils.cards import card_view, send_card
+from bot.utils.embeds import Colour, Trusted
+from bot.utils.time import parse_duration
 
 if TYPE_CHECKING:
     from bot.core.bot import PuszekBot
@@ -40,9 +39,8 @@ EXPIRY_INTERVAL_SECONDS = 60
 PURGE_SCAN_LIMIT = 500
 # Discord cannot bulk delete messages older than this.
 BULK_DELETE_MAX_AGE = timedelta(days=14)
-HISTORY_LIMIT = 20
 
-Reason = app_commands.Range[str, 1, 500]
+Reason = app_commands.Range[str, 1, REASON_LIMIT]
 LockableChannel = discord.TextChannel | discord.VoiceChannel | discord.ForumChannel
 SlowmodeChannel = discord.TextChannel | discord.VoiceChannel | discord.ForumChannel | discord.Thread
 
@@ -52,21 +50,6 @@ def parse_duration_option(text: str) -> timedelta:
     if duration is None:
         raise UserFacingError("Invalid duration. Use e.g. `30m`, `2h`, `1d12h` or `7d`.")
     return duration
-
-
-def summarize(result: ActionResult, done: str) -> str:
-    """The confirmation sent to the moderator after an action."""
-    lines = [f"{done} Case #{result.case.id}."]
-    if result.dm_sent is False:
-        lines.append("The user could not be notified by DM.")
-    if result.escalation is not None:
-        escalation = result.escalation.case
-        lines.append(
-            f"Escalation: {escalation.action} applied automatically (case #{escalation.id})."
-        )
-    elif result.escalation_error:
-        lines.append(f"Escalation failed: {result.escalation_error}")
-    return "\n".join(lines)
 
 
 def lock_summary(result: LockResult) -> str:
@@ -114,12 +97,19 @@ class Moderation(commands.Cog):
             raise UserFacingError("You cannot see that channel.")
 
     @staticmethod
-    async def reply(interaction: discord.Interaction, text: str) -> None:
-        embed = success_embed("Done", Trusted(text))
-        if interaction.response.is_done():
-            await interaction.followup.send(embed=embed, ephemeral=True)
-        else:
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+    async def reply(
+        interaction: discord.Interaction,
+        title: str,
+        text: str,
+        *,
+        colour: discord.Colour = Colour.SUCCESS,
+    ) -> None:
+        await send_card(interaction, card_view(title, Trusted(text), colour=colour))
+
+    async def reply_result(
+        self, interaction: discord.Interaction, result: ActionResult, user: discord.abc.User
+    ) -> None:
+        await send_card(interaction, result_view(self.service, result, user))
 
     # --- temporary bans ------------------------------------------------------------------
 
@@ -168,7 +158,7 @@ class Moderation(commands.Cog):
         guild, actor = self.context(interaction)
         await interaction.response.defer(ephemeral=True)
         result = await self.service.warn(guild, actor, member, reason)
-        await self.reply(interaction, summarize(result, f"Warned {member.mention}."))
+        await self.reply_result(interaction, result, member)
 
     @app_commands.command(name="timeout", description="Time out a member")
     @app_commands.describe(
@@ -191,8 +181,7 @@ class Moderation(commands.Cog):
         length = parse_duration_option(duration)
         await interaction.response.defer(ephemeral=True)
         result = await self.service.timeout(guild, actor, member, length, reason)
-        text = f"Timed out {member.mention} for {format_duration(length)}."
-        await self.reply(interaction, summarize(result, text))
+        await self.reply_result(interaction, result, member)
 
     @app_commands.command(name="untimeout", description="Remove a member's timeout")
     @app_commands.describe(member="Member to release", reason="Reason")
@@ -206,9 +195,7 @@ class Moderation(commands.Cog):
         guild, actor = self.context(interaction)
         await interaction.response.defer(ephemeral=True)
         result = await self.service.untimeout(guild, actor, member, reason)
-        await self.reply(
-            interaction, summarize(result, f"Removed the timeout of {member.mention}.")
-        )
+        await self.reply_result(interaction, result, member)
 
     @app_commands.command(name="kick", description="Kick a member")
     @app_commands.describe(member="Member to kick", reason="Reason (sent to the member)")
@@ -222,7 +209,7 @@ class Moderation(commands.Cog):
         guild, actor = self.context(interaction)
         await interaction.response.defer(ephemeral=True)
         result = await self.service.kick(guild, actor, member, reason)
-        await self.reply(interaction, summarize(result, f"Kicked {member.mention}."))
+        await self.reply_result(interaction, result, member)
 
     @app_commands.command(name="ban", description="Ban a user, optionally for a limited time")
     @app_commands.describe(
@@ -254,8 +241,7 @@ class Moderation(commands.Cog):
             duration=length,
             delete_message_days=delete_message_days,
         )
-        how_long = f" for {format_duration(length)}" if length else ""
-        await self.reply(interaction, summarize(result, f"Banned {user.mention}{how_long}."))
+        await self.reply_result(interaction, result, user)
 
     @app_commands.command(name="unban", description="Unban a user")
     @app_commands.describe(user="User to unban (ID works)", reason="Reason")
@@ -269,7 +255,7 @@ class Moderation(commands.Cog):
         guild, actor = self.context(interaction)
         await interaction.response.defer(ephemeral=True)
         result = await self.service.unban(guild, actor, user, reason)
-        await self.reply(interaction, summarize(result, f"Unbanned {user.mention}."))
+        await self.reply_result(interaction, result, user)
 
     @app_commands.command(
         name="softban", description="Kick a member and delete their recent messages"
@@ -295,7 +281,7 @@ class Moderation(commands.Cog):
         result = await self.service.softban(
             guild, actor, member, reason, delete_message_days=delete_message_days
         )
-        await self.reply(interaction, summarize(result, f"Softbanned {member.mention}."))
+        await self.reply_result(interaction, result, member)
 
     # --- cases ---------------------------------------------------------------------------
 
@@ -308,14 +294,8 @@ class Moderation(commands.Cog):
         case = await self.service.get_case(number)
         if case is None:
             raise UserFacingError(f"Case #{number} does not exist.")
-        embed = make_embed(
-            case_title(case),
-            fields=case_fields(case),
-            colour=ACTION_COLOURS.get(case.action, Colour.INFO),
-            timestamp=False,
-        )
-        embed.timestamp = as_utc(case.created_at)
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        subject = Subject.of_case(case, self.bot.get_user(case.user_id))
+        await send_card(interaction, CaseView(self.service, case, subject))
 
     @case_group.command(name="edit", description="Change the reason of a moderation case")
     @app_commands.describe(number="Case number", reason="New reason")
@@ -328,7 +308,7 @@ class Moderation(commands.Cog):
     ) -> None:
         guild, actor = self.context(interaction)
         case = await self.service.edit_reason(guild, actor, number, reason)
-        await self.reply(interaction, f"Updated the reason of case #{case.id}.")
+        await self.reply(interaction, f"Case #{case.id} updated", "The new reason is saved.")
 
     @app_commands.command(name="history", description="Show a user's moderation history")
     @app_commands.describe(user="User to look up")
@@ -336,27 +316,8 @@ class Moderation(commands.Cog):
     @app_commands.default_permissions(moderate_members=True)
     @require_staff(StaffLevel.MODERATOR)
     async def history(self, interaction: discord.Interaction, user: discord.User) -> None:
-        cases = await self.service.cases_for(user.id, HISTORY_LIMIT)
-        counts = await self.service.action_counts(user.id)
-        window = self.bot.config.moderation.escalation_window_days
-        recent = await self.service.count_warns(
-            user.id, self.service.clock() - timedelta(days=window)
-        )
-        if not cases:
-            embed = info_embed(f"History of {user}", "No cases.")
-        else:
-            totals = ", ".join(f"{action}: {count}" for action, count in sorted(counts.items()))
-            lines = "\n".join(history_line(case) for case in cases)
-            embed = info_embed(
-                f"History of {user}",
-                Trusted(lines),
-                fields=[
-                    ("Totals", totals, False),
-                    (f"Warnings in the last {window} days", Trusted(str(recent)), True),
-                ],
-                footer=f"Newest {len(cases)} cases. Use /case view for details.",
-            )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        page = await self.service.history_page(user.id)
+        await send_card(interaction, HistoryView(self.service, Subject.of_user(user), page))
 
     @app_commands.command(name="note", description="Add a staff-only note to a user")
     @app_commands.describe(user="User the note is about", text="Note (only staff can see it)")
@@ -367,11 +328,11 @@ class Moderation(commands.Cog):
         self,
         interaction: discord.Interaction,
         user: discord.User,
-        text: app_commands.Range[str, 1, 1000],
+        text: app_commands.Range[str, 1, NOTE_LIMIT],
     ) -> None:
         guild, actor = self.context(interaction)
         result = await self.service.note(guild, actor, user, text)
-        await self.reply(interaction, f"Added a note to {user.mention}. Case #{result.case.id}.")
+        await self.reply_result(interaction, result, user)
 
     # --- channels ------------------------------------------------------------------------
 
@@ -433,7 +394,7 @@ class Moderation(commands.Cog):
                 ("Filters", Trusted(flt.describe()), False),
             ],
         )
-        await self.reply(interaction, f"Deleted {len(deleted)} message(s).")
+        await self.reply(interaction, "Messages deleted", f"Deleted {len(deleted)} message(s).")
 
     @app_commands.command(name="slowmode", description="Set slowmode for a channel")
     @app_commands.describe(
@@ -469,7 +430,9 @@ class Moderation(commands.Cog):
                 ("Slowmode", Trusted(state), True),
             ],
         )
-        await self.reply(interaction, f"Slowmode in <#{target.id}> is now {state}.")
+        await self.reply(
+            interaction, "Slowmode changed", f"Slowmode in <#{target.id}> is now {state}."
+        )
 
     @app_commands.command(name="lock", description="Stop members from writing in a channel")
     @app_commands.describe(channel="Channel to lock (defaults to this one)", reason="Reason")
@@ -491,7 +454,7 @@ class Moderation(commands.Cog):
         self.require_visible(target, actor)
         await interaction.response.defer(ephemeral=True)
         await self.service.lock_channel(target, actor, reason)
-        await self.reply(interaction, f"Locked <#{target.id}>.")
+        await self.reply(interaction, "Channel locked", f"Members cannot write in <#{target.id}>.")
 
     @app_commands.command(name="unlock", description="Undo /lock on a channel")
     @app_commands.describe(channel="Channel to unlock (defaults to this one)", reason="Reason")
@@ -513,7 +476,9 @@ class Moderation(commands.Cog):
         self.require_visible(target, actor)
         await interaction.response.defer(ephemeral=True)
         await self.service.unlock_channel(target, actor, reason)
-        await self.reply(interaction, f"Unlocked <#{target.id}>.")
+        await self.reply(
+            interaction, "Channel unlocked", f"Restored the permissions of <#{target.id}>."
+        )
 
     @app_commands.command(name="lockdown", description="Lock every public channel")
     @app_commands.describe(reason="Reason")
@@ -525,7 +490,12 @@ class Moderation(commands.Cog):
         guild, actor = self.context(interaction)
         await interaction.response.defer(ephemeral=True)
         result = await self.service.lockdown(guild, reason=reason, actor=actor)
-        await self.reply(interaction, lock_summary(result) + " Use /unlockdown to undo.")
+        await self.reply(
+            interaction,
+            "Server locked down",
+            lock_summary(result) + " Use /unlockdown to undo.",
+            colour=Colour.WARNING if result.failed else Colour.SUCCESS,
+        )
 
     @app_commands.command(name="unlockdown", description="Lift the server lockdown")
     @app_commands.describe(reason="Reason")
@@ -542,4 +512,9 @@ class Moderation(commands.Cog):
             text += f" {result.gone} belonged to deleted channels or roles."
         if result.failed:
             text += f" {result.failed} could not be restored; run /unlockdown again to retry."
-        await self.reply(interaction, text)
+        await self.reply(
+            interaction,
+            "Lockdown partly lifted" if result.failed else "Lockdown lifted",
+            text,
+            colour=Colour.WARNING if result.failed else Colour.SUCCESS,
+        )

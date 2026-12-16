@@ -8,6 +8,10 @@ The usual role hierarchy applies: nobody can act on themselves, the bot, the ser
 or a member whose highest role is not below their own (and the bot's). This also covers
 `/note`, `/unban` and `/case edit`, so nobody can change a case about themselves.
 
+The reply to an action shows the case with two buttons: **Edit reason** (the same as
+`/case edit`) and **History** (the same as `/history`). `/case view` has them too. The
+buttons check the staff level on every click and work for about 14 minutes.
+
 | Command | What it does |
 | --- | --- |
 | `/warn member reason` | Warn a member; may trigger an escalation step (below) |
@@ -19,7 +23,7 @@ or a member whose highest role is not below their own (and the bot's). This also
 | `/softban member reason [delete_message_days]` | Ban and unban right away to delete recent messages (default 1 day) |
 | `/case view number` | Show a case |
 | `/case edit number reason` | Change a case's reason (logged with the old reason) |
-| `/history user` | The user's latest 20 cases, totals and recent warnings |
+| `/history user` | The user's cases (10 per page), totals and recent warnings |
 | `/note user text` | Staff-only note, stored as a case; never sent to the user |
 | `/purge amount [user] [bots] [links] [attachments]` | Delete up to 100 recent messages in this channel, optionally only matching ones (pinned and older than 14 days are kept). Refused in log channels. |
 | `/slowmode seconds [channel]` | Set slowmode (0 turns it off, at most 6 hours) |
