@@ -63,7 +63,6 @@ def test_intents_are_minimal(bot) -> None:
     expected.webhooks = True
     expected.integrations = True
     expected.moderation = True
-    expected.guild_reactions = True
     assert bot.intents == expected
 
 
@@ -84,8 +83,7 @@ async def test_every_command_belongs_to_a_module(bot) -> None:
     await bot.load_cogs()
     modules = {command.name: command_module(command) for command in bot.tree.get_commands()}
     assert None not in modules.values()
-    assert modules["tickets"] == "tickets"
-    assert modules["tag"] == "knowledge"
+    assert modules["cve"] == "feeds"
     await bot.engine.dispose()
 
 
@@ -104,11 +102,11 @@ async def test_module_toggle_hides_and_shows_commands(bot) -> None:
         return {command.name for command in bot.tree.get_commands(guild=discord.Object(id=42))}
 
     disable = module_group.get_command("disable")
-    await disable.callback(module_group, interaction, "knowledge")
-    assert everything - visible() == {"tag", "tags", "resources"}
+    await disable.callback(module_group, interaction, "feeds")
+    assert everything - visible() == {"cve", "cve-alerts", "feeds"}
 
     enable = module_group.get_command("enable")
-    await enable.callback(module_group, interaction, "knowledge")
+    await enable.callback(module_group, interaction, "feeds")
     assert visible() == everything
     assert bot.tree.sync.await_count == 2
     await bot.engine.dispose()

@@ -31,7 +31,6 @@ build the bot and backup images and this site. They publish from `main`, and the
 | `docs/` | This site |
 
 [CLAUDE.md](../CLAUDE.md) has the rules for the code and the steps for adding a module.
-[GLOSSARY.md](../GLOSSARY.md) defines the terms.
 
 ## This site
 

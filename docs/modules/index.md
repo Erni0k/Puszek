@@ -12,13 +12,9 @@ need a channel or a role before they do anything.
 | [Logging](logging.md) | `logging` | Logs of messages, members and server changes | `channels.message_log`, `channels.member_log`, `channels.server_log` |
 | [Onboarding](onboarding.md) | `onboarding` | Welcome message, rules, form, quarantine | `channels.welcome`, `channels.rules`, `roles.member`, `roles.newcomer` |
 | [Role panels](roles.md) | `roles` | Roles that members pick themselves | A panel |
-| [Tickets](tickets.md) | `tickets` | Private tickets and anonymous reports | `tickets.*` in `config.yaml` and a panel |
 | [Events](events.md) | `events` | Events with sign-ups, reminders and attendance | `channels.events` |
 | [Announcements and polls](announcements.md) | `announcements` | Announcements with a preview and schedule, polls | Nothing |
-| [Suggestions](suggestions.md) | `suggestions` | Suggestions with votes and a status | `channels.suggestions` |
-| [Starboard](starboard.md) | `starboard` | Copies of popular messages | `channels.starboard` |
 | [Feeds](feeds.md) | `feeds` | Security news, KEV alerts, CVE lookups | `channels.news`, `channels.cve_alerts` |
-| [Knowledge base](knowledge.md) | `knowledge` | Tags and lists of links | Nothing |
 | [Admin and system](admin.md) | `admin`, `system` | Settings, modules and bot status | Nothing |
 
 Set channels and roles with `/config set`, for example `/config set channels.news #news`. The

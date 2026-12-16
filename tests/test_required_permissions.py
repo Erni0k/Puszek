@@ -49,9 +49,9 @@ def test_excluding_everything_leaves_core() -> None:
 
 
 def test_permission_stays_while_one_feature_needs_it() -> None:
-    perms = invite_permissions(exclude=["tickets"])
-    assert not perms.manage_threads
-    assert perms.create_private_threads  # moderation still needs it
+    perms = invite_permissions(exclude=["events", "automod"])
+    assert not perms.create_events
+    assert perms.manage_messages  # moderation still needs it
 
 
 def test_invite_url() -> None:

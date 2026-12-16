@@ -53,8 +53,7 @@ def test_secret_values_include_optional_secrets(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv("NVD_API_KEY", "  ")
     assert Settings(_env_file=None).secret_values() == ["test-token"]
     monkeypatch.setenv("NVD_API_KEY", "nvd-key")
-    monkeypatch.setenv("TICKET_HASH_SALT", "s" * 32)
-    assert Settings(_env_file=None).secret_values() == ["test-token", "s" * 32, "nvd-key"]
+    assert Settings(_env_file=None).secret_values() == ["test-token", "nvd-key"]
 
 
 def test_heartbeat_url(monkeypatch: pytest.MonkeyPatch) -> None:

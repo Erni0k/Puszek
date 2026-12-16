@@ -3,7 +3,7 @@
 All moderation commands need the **moderator** staff level and reply only to the moderator
 (ephemeral). Every action gets a numbered case, is posted to `channels.mod_log` and, for
 warnings, timeouts, kicks and bans, is sent to the member by DM together with
-`moderation.appeal_message` (by default: appeal through a ticket). A reason is required.
+`moderation.appeal_message` (by default: appeal to a board member). A reason is required.
 The usual role hierarchy applies: nobody can act on themselves, the bot, the server owner
 or a member whose highest role is not below their own (and the bot's). This also covers
 `/note`, `/unban` and `/case edit`, so nobody can change a case about themselves.
@@ -21,7 +21,7 @@ or a member whose highest role is not below their own (and the bot's). This also
 | `/case edit number reason` | Change a case's reason (logged with the old reason) |
 | `/history user` | The user's latest 20 cases, totals and recent warnings |
 | `/note user text` | Staff-only note, stored as a case; never sent to the user |
-| `/purge amount [user] [bots] [links] [attachments]` | Delete up to 100 recent messages in this channel, optionally only matching ones (pinned and older than 14 days are kept). Refused in log channels and the ticket archive. |
+| `/purge amount [user] [bots] [links] [attachments]` | Delete up to 100 recent messages in this channel, optionally only matching ones (pinned and older than 14 days are kept). Refused in log channels. |
 | `/slowmode seconds [channel]` | Set slowmode (0 turns it off, at most 6 hours) |
 | `/lock reason [channel]` / `/unlock reason [channel]` | Stop `@everyone` and the member role from writing in a channel, then restore its previous permissions |
 | `/lockdown reason` / `/unlockdown reason` | Lock every channel `@everyone` or the member role can see, then restore the exact previous permissions |

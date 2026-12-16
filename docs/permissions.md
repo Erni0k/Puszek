@@ -14,13 +14,8 @@ builds the link from [bot/core/required_permissions.py](../bot/core/required_per
 | View Audit Log | logging, anti-nuke |
 | Manage Roles, Manage Channels | anti-nuke (removing roles), `/backup restore` (recreating roles and channels) |
 | Manage Server | automod: syncing Discord AutoMod rules (only with `automod.native.enabled`); invite lookups do not need it |
-| Create Private Threads, Send Messages in Threads, Read Message History | tickets (mode `thread`) |
-| Manage Threads | tickets (mode `thread`: archiving and locking closed tickets) |
-| Manage Channels, Read Message History | tickets (mode `channel`: creating and deleting ticket channels) |
-| Attach Files | tickets (transcripts in `tickets.archive_channel`) |
 | Create Events | events (creating, starting, ending and cancelling the bot's own Discord scheduled events) |
 | Attach Files | logging (bulk deletions as a `.txt` file) |
-| Create Public Threads, Send Messages in Threads | suggestions, for the discussion thread under each suggestion |
 | Manage Channels, Manage Roles | `bot.tools.bootstrap` (creating log channels and roles) |
 
 The link has Manage Server only with `--native-automod`.
@@ -28,7 +23,7 @@ The link has Manage Server only with `--native-automod`.
 To leave out permissions of modules you will not use:
 
 ```sh
-uv run python -m bot.tools.invite APPLICATION_ID --guild-id SERVER_ID --exclude events tickets
+uv run python -m bot.tools.invite APPLICATION_ID --guild-id SERVER_ID --exclude events roles
 ```
 
 ## Role order
@@ -51,4 +46,3 @@ the Developer Portal. The bot does not use the Presence Intent.
 | `webhooks` | Logging new webhooks |
 | `integrations` | Logging added and removed integrations |
 | `moderation` | Audit log entries (anti-nuke, security alerts) and bans |
-| `guild_reactions` | Star reactions for the starboard |

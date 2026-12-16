@@ -79,12 +79,6 @@ def _build_specs() -> dict[str, SettingSpec]:
             minimum=0,
             maximum=365,
         ),
-        SettingSpec(
-            "starboard.threshold",
-            SettingType.INT,
-            "Stars a message needs to reach the starboard",
-            maximum=100,
-        ),
     ]
     return {spec.key: spec for spec in specs}
 

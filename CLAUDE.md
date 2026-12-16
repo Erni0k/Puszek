@@ -164,9 +164,5 @@ exposes them.
 - Never log the token or print `Settings`; validation errors are reported without input
   values.
 - Treat all user input (message content, URLs, feed data) as untrusted.
-- Before the bot posts text written by a member outside an embed-only staff channel, run
-  `get_automod(bot).ensure_postable(text)`: automod skips the bot's own messages.
-- Do not copy ticket content to other channels; check `is_ticket_place` from
-  `bot.cogs.tickets.logic`.
 - `tests/test_security.py` checks these rules. A new command that any member may use must be
   added to `PUBLIC_COMMANDS` there.

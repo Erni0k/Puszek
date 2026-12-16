@@ -18,7 +18,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from bot.cogs.logging import formatting as fmt
 from bot.cogs.logging.formatting import LogEntry
 from bot.cogs.logging.models import LogEvent
-from bot.cogs.tickets.logic import is_ticket_place
 from bot.core.errors import report_error
 
 if TYPE_CHECKING:
@@ -89,10 +88,7 @@ class Logging(commands.Cog):
         return self.bot.modules.is_enabled_for(self)
 
     def ignored_channel(self, channel: Any) -> bool:
-        """Channels from the config, and ticket places: only the board may read those."""
-        return fmt.is_ignored_channel(channel, self.options.ignored_channels) or is_ticket_place(
-            channel, self.bot.config.tickets
-        )
+        return fmt.is_ignored_channel(channel, self.options.ignored_channels)
 
     def ignored_message(self, message: discord.Message) -> bool:
         return self.ignored_member(message.author) or self.ignored_channel(message.channel)

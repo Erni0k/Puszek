@@ -25,10 +25,6 @@ PUBLIC_COMMANDS = {
     "cve-alerts list",
     "cve-alerts subscribe",
     "cve-alerts unsubscribe",
-    "tag",
-    "tags list",
-    "resources",
-    "suggest",
 }
 
 

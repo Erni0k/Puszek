@@ -24,10 +24,7 @@ serves one server. It replaces MEE6 and Carl-bot.
   [Anti-raid and anti-nuke](modules/antiraid.md).
 - **New members.** A welcome message, rules with an accept button, a form that gives roles and a
   quarantine for new accounts. See [Onboarding](modules/onboarding.md).
-- **Club life.** Events with sign-ups and attendance, announcements, polls, suggestions and a
-  starboard. See [Events](modules/events.md).
-- **Contact with the board.** Private tickets and anonymous reports. See
-  [Tickets](modules/tickets.md).
+- **Club life.** Events with sign-ups and attendance, announcements and polls. See [Events](modules/events.md).
 - **Security news.** RSS feeds, the CISA KEV catalog and CVE lookups. See
   [Feeds](modules/feeds.md).
 

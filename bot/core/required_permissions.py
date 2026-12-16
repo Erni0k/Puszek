@@ -29,23 +29,19 @@ REQUIRED_PERMISSIONS: tuple[PermissionNeed, ...] = (
     PermissionNeed("send_messages", (CORE,)),
     PermissionNeed("embed_links", (CORE,)),
     PermissionNeed("read_message_history", (CORE,)),
-    PermissionNeed("attach_files", ("logging", "tickets")),
+    PermissionNeed("attach_files", ("logging",)),
     PermissionNeed("view_audit_log", ("logging", "antiraid")),
-    PermissionNeed(
-        "manage_roles", ("onboarding", "roles", "moderation", "antiraid", "tickets", "bootstrap")
-    ),
-    PermissionNeed("manage_channels", ("moderation", "antiraid", "tickets", "bootstrap")),
+    PermissionNeed("manage_roles", ("onboarding", "roles", "moderation", "antiraid", "bootstrap")),
+    PermissionNeed("manage_channels", ("moderation", "antiraid", "bootstrap")),
     PermissionNeed("manage_messages", ("moderation", "automod")),
     PermissionNeed("moderate_members", ("moderation", "automod")),
     PermissionNeed("kick_members", ("moderation",)),
     PermissionNeed("ban_members", ("moderation",)),
     # /lock and /lockdown can only deny permissions the bot has itself.
     PermissionNeed("add_reactions", ("moderation",)),
-    PermissionNeed("create_public_threads", ("moderation", "suggestions")),
-    PermissionNeed("create_private_threads", ("moderation", "tickets")),
-    PermissionNeed("send_messages_in_threads", ("moderation", "suggestions", "tickets")),
-    # Closing a ticket thread archives and locks it.
-    PermissionNeed("manage_threads", ("tickets",)),
+    PermissionNeed("create_public_threads", ("moderation",)),
+    PermissionNeed("create_private_threads", ("moderation",)),
+    PermissionNeed("send_messages_in_threads", ("moderation",)),
     # Enough to start, end and cancel the events the bot created.
     PermissionNeed("create_events", ("events",)),
     PermissionNeed("manage_guild", (NATIVE_AUTOMOD,)),

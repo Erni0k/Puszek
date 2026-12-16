@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from bot.cogs.logging import formatting as fmt
 from bot.cogs.logging.cog import Logging, purge_expired, store_entry
 from bot.cogs.logging.models import LogEvent
-from bot.config import BotConfig, LoggingConfig, TicketsConfig
+from bot.config import BotConfig, LoggingConfig
 from bot.core.modlog import LogChannel
 from bot.db.base import Base, create_engine, create_session_factory
 from bot.utils.embeds import ZWSP, make_embed
@@ -455,22 +455,6 @@ async def test_message_delete_is_posted_and_stored(db) -> None:
     assert kwargs["title"] == "Message deleted"
     assert kwargs["file"] is None
     assert await count_events(db) == 1
-
-
-async def test_ticket_messages_are_not_logged(db) -> None:
-    cog = make_cog(db)
-    cog.bot.config = BotConfig(tickets=TicketsConfig(category=77))
-    ticket = make_channel(category_id=77)
-    await cog.on_message_delete(make_message("gone", channel=ticket))
-    await cog.on_message_edit(make_message("a", channel=ticket), make_message("b", channel=ticket))
-    cog.bot.get_guild.return_value = MagicMock(
-        id=GUILD_ID, get_channel_or_thread=lambda _id: ticket
-    )
-    await cog.on_raw_bulk_message_delete(
-        SimpleNamespace(guild_id=GUILD_ID, channel_id=500, cached_messages=[], message_ids={1, 2})
-    )
-    cog.bot.modlog.send.assert_not_awaited()
-    assert await count_events(db) == 0
 
 
 @pytest.mark.parametrize(

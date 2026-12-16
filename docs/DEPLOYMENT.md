@@ -114,7 +114,7 @@ on the server icon, *Copy Server ID*).
 Options:
 
 - `--exclude MODULE ...` leaves out permissions that only these modules need, for example
-  `--exclude events tickets` if you will not use them;
+  `--exclude events roles` if you will not use them;
 - `--native-automod` adds **Manage Server**, needed only with `automod.native.enabled: true`
   (syncing Discord AutoMod rules).
 
@@ -150,7 +150,7 @@ cp backup.env.example backup.env
 chmod 600 .env backup.env
 mkdir -p data
 sudo chown 10001:10001 data
-sudo chmod 700 data            # the database holds message logs and ticket transcripts
+sudo chmod 700 data            # the database holds message logs and penalties
 ```
 
 The containers run as user 10001 and can write only to `data/`. Without git, download
@@ -167,7 +167,6 @@ that has only the `read:packages` scope:
 | --- | --- |
 | `DISCORD_TOKEN` | the token from section 2.2 |
 | `GUILD_ID` | ID of the club server (or the test server) |
-| `TICKET_HASH_SALT` | `openssl rand -hex 32`; leave empty to turn anonymous reports off |
 | `NVD_API_KEY` | optional, see [Feeds](modules/feeds.md) |
 | `HEARTBEAT_URL` | ping URL from section 6 |
 | `PUSZEK_TAG` | optional, pins the image version (section 8) |
@@ -391,8 +390,7 @@ team admin can do it.
    - for damage to channels or roles: `/backup list` and `/backup restore` (server owner).
 4. **Find how it leaked** (a commit, a screenshot, a paste, a shared file) and remove it
    there. Rewriting git history is not needed, because the old token no longer works.
-5. **If the whole `.env` leaked**, rotate the rest too: a new `TICKET_HASH_SALT` (resets
-   the per-person limits of anonymous reports, nothing else), a new NVD API key, a new
+5. **If the whole `.env` leaked**, rotate the rest too: a new NVD API key, a new
    Healthchecks check (it gets a new ping URL; delete the old check), and the storage keys in
    `backup.env`. If the host itself was broken into, rotate everything and rebuild the
    host from scratch.

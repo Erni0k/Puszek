@@ -318,7 +318,7 @@ async def test_warn_creates_case_dm_and_log(service, bot, guild, mod, target) ->
 
     embed = target.send.await_args.kwargs["embed"]
     assert "warned" in embed.title and "Club" in embed.title
-    assert "ticket" in embed.description
+    assert "board member" in embed.description
     assert any(f.value == "#1" for f in embed.fields)
 
     log_kwargs = bot.modlog.send.await_args.kwargs
@@ -896,8 +896,7 @@ def test_purge_filter() -> None:
     [(800, None, False), (801, None, False), (802, 800, False), (802, 1, True), (802, None, True)],
 )
 async def test_purge_keeps_the_audit_trail(bot, guild, mod, channel_id, parent_id, allowed) -> None:
-    bot.settings_store = SimpleNamespace(get={"channels.mod_log": 800}.get)
-    bot.config = BotConfig.model_validate({"tickets": {"archive_channel": 801}})
+    bot.settings_store = SimpleNamespace(get={"channels.mod_log": 800, "channels.alerts": 801}.get)
     cog = Moderation(bot)
     channel = MagicMock(spec=discord.TextChannel if parent_id is None else discord.Thread)
     channel.id, channel.parent_id = channel_id, parent_id
