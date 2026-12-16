@@ -364,6 +364,32 @@ docker compose logs -f puszek
 Check `/status` (the version) and the log channels. New options in `config.example.yaml`
 have defaults. Copy the ones you want into `config.yaml`.
 
+The container checks `.env` and `config.yaml` before it changes the database. If the new
+version rejects one of them, the log names the invalid keys and the database stays as it was.
+Fix the file and run `docker compose up -d` again.
+
+### Updating from a version with tickets
+
+Tickets, suggestions, the starboard and tags were removed on 2026-12-16. The update deletes
+their tables, including the ticket transcripts. Before you update:
+
+1. Close every open ticket with **Close**.
+2. Save the transcripts you still need from `tickets.archive_channel`.
+3. Delete the old ticket threads or channels. The new version treats them like any other
+   channel: edits and deletions go to `message_log`, and automod quotes messages in `mod_log`.
+   Moderators can read both.
+4. Delete the archive and report channels, or keep them visible only to the board. `/purge` no
+   longer refuses them.
+5. Make a backup with the command above.
+6. Remove these keys from `config.yaml`: `tickets`, `knowledge`, `starboard`,
+   `channels.suggestions` and `channels.starboard`. Remove `TICKET_HASH_SALT` from `.env`.
+
+After the update, take **Manage Threads** away from the Puszek role. Backups made before the
+update still contain the transcripts. The backup container deletes them after
+`BACKUP_KEEP_DAYS` (30) days.
+
+### Rolling back
+
 To roll back, set `PUSZEK_TAG=sha-<previous commit>` in `.env` and run `docker compose up
 -d`. If the update ran a database migration, the old version may not start on the new
 schema. In that case, restore the backup made before the update (section 7.4). Remove `PUSZEK_TAG`
