@@ -38,7 +38,7 @@ bot/
   core/tree.py      command tree: global checks (home guild, module enabled, cooldown)
   core/permissions.py  staff levels, require_staff, can_act_on
   core/required_permissions.py  Discord permissions the bot is invited with, per module
-  core/cooldowns.py per-user rate limits, CooldownView base class
+  core/cooldowns.py per-user rate limits, CooldownView and CooldownLayout base classes
   core/clicks.py    database transaction for buttons that add one row per user
   core/errors.py    error types and the global error handler
   core/modlog.py    ModLog: posting to log channels
@@ -53,6 +53,7 @@ bot/
   tools/            command-line tools: invite (invite link), bootstrap (log channels, roles),
                     check_config (validates .env and config.yaml before migrations)
   utils/            shared helpers (embeds.py: house-style embeds with escaping;
+                    cards.py: replies built from layout components, same escaping;
                     secrets.py: secret detection and redaction;
                     coalesce.py: merging bursts of message refreshes;
                     channels.py: matching channels against configured IDs)
@@ -145,6 +146,11 @@ exposes them.
   text (mentions, code blocks) in `Trusted(...)`. It never pings and never raises.
 - **Embeds.** Build replies with `bot.utils.embeds` (`info_embed`, `success_embed`,
   `warning_embed`, `error_embed`, `make_embed`); same escaping rules as ModLog.
+- **Cards.** Replies with a richer layout or buttons inside the message use
+  `bot.utils.cards`: `make_card` builds the card, the view subclasses `CooldownLayout` (the
+  card version of `CooldownView`) and `send_card` replies with it. Mentions in a card can
+  ping, so pass `allowed_mentions=NO_MENTIONS` when editing one. A card cannot be mixed with
+  `content` or embeds and holds at most 4000 characters.
 - **Settings.** Read config values that admins may change at runtime through
   `self.bot.settings_store.get("channels.welcome")`, not `self.bot.config`. To make a new
   value editable, add it to `BotConfig` and register it in `SPECS` in

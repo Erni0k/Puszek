@@ -8,7 +8,13 @@ import pytest
 from discord import app_commands
 
 from bot.config import BotConfig
-from bot.core.cooldowns import CooldownBucket, CooldownView, ModuleModal, user_cooldown
+from bot.core.cooldowns import (
+    CooldownBucket,
+    CooldownLayout,
+    CooldownView,
+    ModuleModal,
+    user_cooldown,
+)
 from bot.core.errors import CooldownActiveError, ModuleDisabledError, UserFacingError
 from bot.core.permissions import StaffLevel, require_staff
 from bot.core.tree import PuszekTree
@@ -170,9 +176,10 @@ async def test_tree_blocks_disabled_module(clock) -> None:
         await make_tree(bot).interaction_check(interaction)
 
 
-async def test_view_applies_button_cooldown(clock) -> None:
+@pytest.mark.parametrize("view_type", [CooldownView, CooldownLayout])
+async def test_view_applies_button_cooldown(clock, view_type) -> None:
     bot = make_bot(clock)
-    view = CooldownView()
+    view = view_type()
     interaction = make_interaction(bot, type_=discord.InteractionType.component)
     assert await view.interaction_check(interaction)
     with pytest.raises(CooldownActiveError):
@@ -181,9 +188,10 @@ async def test_view_applies_button_cooldown(clock) -> None:
     assert await view.interaction_check(interaction)
 
 
-async def test_view_blocks_disabled_module_and_other_guild(clock) -> None:
+@pytest.mark.parametrize("view_type", [CooldownView, CooldownLayout])
+async def test_view_blocks_disabled_module_and_other_guild(clock, view_type) -> None:
     bot = make_bot(clock, enabled=False)
-    view = CooldownView()
+    view = view_type()
     with pytest.raises(ModuleDisabledError):
         await view.interaction_check(make_interaction(bot))
     other = make_interaction(make_bot(clock), guild_id=7)
