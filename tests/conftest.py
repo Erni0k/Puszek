@@ -8,7 +8,6 @@ ENV_VARS = (
     "DATABASE_URL",
     "LOG_LEVEL",
     "CONFIG_PATH",
-    "TICKET_HASH_SALT",
     "NVD_API_KEY",
     "HEARTBEAT_URL",
 )

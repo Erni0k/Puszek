@@ -8,6 +8,9 @@ The review was done by reading the code and running the tools below, with short 
 confirm some of the findings. Nobody has attacked a running bot yet. The checklist at the end
 is for that.
 
+Tickets, suggestions, tags and the starboard were removed on 2026-12-16. Findings M7, M8 and L1
+stay here as history.
+
 ## Summary
 
 | Severity | Found | Fixed |
@@ -68,9 +71,9 @@ tests.
 | Area | Result |
 | --- | --- |
 | Command checks | Every command outside a fixed public list has a `require_staff` check. `tests/test_security.py` fails when a new command has none. The moderation service calls `ensure_can_act_on` for every action on a person. |
-| Privilege escalation | `/config` cannot change staff roles, cooldowns or HTTP settings. Role panels refuse staff, elevated, managed and onboarding roles when a role is added and on every click. Tickets give access to the author and the board only. |
+| Privilege escalation | `/config` cannot change staff roles, cooldowns or HTTP settings. Role panels refuse staff, elevated, managed and onboarding roles when a role is added and on every click. |
 | Pings | The default `AllowedMentions` blocks `@everyone`, `@here` and roles. No code turns `everyone` on. Only board alerts and the role an admin picks in `/announce` can ping a role. User text is escaped before it goes into an embed. |
-| Persistent views | A `custom_id` is only a hint. Panels, polls, events and suggestions are looked up in the database and compared with the message and the server. Tickets are looked up by channel. Rights are checked on every click. |
+| Persistent views | A `custom_id` is only a hint. Panels, polls and events are looked up in the database and compared with the message and the server. Rights are checked on every click. |
 | SQL | All queries use the ORM with bound parameters. The only raw SQL is a constant in an index definition. |
 | SSRF | Only `bot/core/http.py` creates an HTTP session. It allows HTTPS to hosts on the allowlist and checks each redirect. The bot never requests a URL from a member. It resolves invite codes through the Discord API. |
 | Secrets | gitleaks found nothing in the history of all branches. Known secrets are redacted in logs and error reports. |
@@ -99,9 +102,9 @@ These were left as they are. Check them again when the setup changes.
 | An admin can redirect log channels and disable modules. | Admins are trusted. `/config` changes are posted to `server_log`. Give `roles.board` to as few people as possible. |
 | Roles that only open channels can be put on role panels. | The bot cannot know which channels are sensitive. Check the role's channels before `/roles panel add`. |
 | New accounts are not quarantined when `roles.newcomer` is not set. | Set the role before launch. |
-| `message_log` copies messages from every channel the bot can see, except tickets. | Add board channels to `logging.ignored_channels`. |
+| `message_log` copies messages from every channel the bot can see. | Add board channels to `logging.ignored_channels`. |
 | Moderators can read cases and notes about themselves. | They cannot change them. |
-| Transcript files in `tickets.archive_channel` and archived ticket threads stay on Discord. The bot deletes transcripts only from its database, after `tickets.transcript_retention_days` (365). | The board deletes old files and threads by hand. Backups keep a deleted transcript for up to `BACKUP_KEEP_DAYS` (30) more days. |
+| Ticket threads, channels and transcript files from before the removal stay on Discord without the protection that tickets had. | Delete them by hand, see [DEPLOYMENT.md](DEPLOYMENT.md#updating-from-a-version-with-tickets). Older backups keep transcripts for up to `BACKUP_KEEP_DAYS` (30) days. |
 | Deletions of uncached messages are not logged. | Discord does not send their content. |
 | GitHub Actions are pinned to tags and base images have no digests. | Pin them to commit hashes and digests if the repository gets more maintainers. |
 | Published images get system updates only when a new image is built. | Rebuild at least once a month. |
@@ -124,7 +127,7 @@ failed test as described in [SECURITY.md](../SECURITY.md), not in a public issue
 - [ ] As moderator, warn, time out, kick and ban yourself, the bot, the owner, another
       moderator and an admin. Each attempt fails and creates no case.
 - [ ] Ask the owner to warn the moderator. As moderator, change that case with `/case edit`.
-- [ ] As moderator, run `/purge` in each log channel and in the ticket archive.
+- [ ] As moderator, run `/purge` in each log channel.
 - [ ] As moderator, use `/lock` and `/slowmode` with the ID of a channel you cannot see.
 - [ ] Remove the moderator role while that person has a form or preview open. Submitting it
       fails.
@@ -136,8 +139,8 @@ failed test as described in [SECURITY.md](../SECURITY.md), not in a public issue
 - [ ] As admin, add the same roles and the member role to a role panel.
 - [ ] Post a panel, then give one of its roles Manage Messages. Clicking the button no longer
       grants the role.
-- [ ] With a short script and the test bot's token, post a copy of a panel, poll, event or
-      suggestion button that has a changed ID in its `custom_id`. As member, click it. The bot
+- [ ] With a short script and the test bot's token, post a copy of a panel, poll or event
+      button that has a changed ID in its `custom_id`. As member, click it. The bot
       refuses. Do not use modified clients or scripts on user accounts, because Discord bans
       them.
 - [ ] As a new account, leave and rejoin during quarantine. You stay quarantined.
@@ -146,9 +149,8 @@ failed test as described in [SECURITY.md](../SECURITY.md), not in a public issue
 
 Use this text: `@everyone @here <@&ROLE_ID> <@USER_ID> <#CHANNEL_ID> [x](https://example.com)`.
 
-- [ ] Use it as a nickname, then join, get a warning, sign up for an event and open a ticket.
-- [ ] Send it in `/suggest`, a ticket, an anonymous report and a ticket close reason.
-- [ ] As moderator, use it in `/tags add`, `/poll create`, `/event create` and a warning reason.
+- [ ] Use it as a nickname, then join, get a warning and sign up for an event.
+- [ ] As moderator, use it in `/poll create`, `/event create` and a warning reason.
 - [ ] As admin, use it in `/announce` with and without a role. Only the chosen role is pinged.
 - [ ] Edit and delete a message with this text. The log entry pings nobody.
 
@@ -160,22 +162,11 @@ Add a harmless test domain to `automod.blocked_domains`.
       `https://sub_domain.domain`, with `%2e` for the dot, and in capitals.
 - [ ] Post a normal message, wait until the bot has restarted, then edit the domain into it.
 - [ ] Forward a message with the domain from another server. Put it in a poll.
-- [ ] Send an invite to another server as plain text, percent-encoded and through `/suggest`.
+- [ ] Send an invite to another server as plain text and percent-encoded.
 - [ ] Post six blocked attachments in 10 minutes. The sixth one gives a timeout.
 - [ ] Post a fake token in the format of a GitHub token. It is deleted and does not appear in
       any log channel, in the database or in `docker compose logs`.
 - [ ] Find a new way to post the domain as a clickable link. Report every one that works.
-
-### Tickets and privacy
-
-- [ ] As member and as moderator, look for another person's ticket in the channel and thread
-      list, the search and the log channels.
-- [ ] Edit and delete messages in your ticket. Nothing appears in `message_log`.
-- [ ] Open and close tickets in a loop. The sixth one within 24 hours is refused.
-- [ ] Press **Claim** as the author, and **Close** as someone who was added to the thread.
-- [ ] Send an anonymous report, then look for the author in the channel, the logs and the
-      database.
-- [ ] Star a message in a ticket and in a private channel. No copy appears on the starboard.
 
 ### Flooding
 
@@ -201,10 +192,9 @@ Add a harmless test domain to `automod.blocked_domains`.
 
 ### Server and deployment
 
-- [ ] Search `docker compose logs` for the bot token, the ticket salt and message texts.
+- [ ] Search `docker compose logs` for the bot token and message texts.
 - [ ] In the container, `id` shows 10001, `touch /app/x` fails and `pip` does not exist.
 - [ ] `.env` and `backup.env` have mode 600, and `data/` has mode 700.
-- [ ] The Puszek role has no Administrator permission, and only the members who need it have
-      Manage Threads.
+- [ ] The Puszek role has no Administrator permission.
 - [ ] Invite the test bot to a second server. It leaves at once.
 - [ ] Restore a backup by following [DEPLOYMENT.md](DEPLOYMENT.md).

@@ -30,45 +30,18 @@ Kliknij **Sign up** pod wydarzeniem, żeby się zapisać. Bot wyśle Ci prywatn�
 i godzinę przed początkiem. Kliknij jeszcze raz, żeby się wypisać. W trakcie wydarzenia kliknij
 **I'm here**, żeby trafić na listę obecności.
 
-## Ankiety i sugestie
+## Ankiety
 
-- W ankiecie masz jeden głos. Kliknij inną odpowiedź, żeby go zmienić, albo tę samą, żeby go cofnąć.
-  Wyniki zobaczysz po zamknięciu ankiety. Anonimowa ankieta nigdy nie pokazuje, kto głosował.
-- `/suggest` otwiera formularz. Bot opublikuje Twoją sugestię z Twoim imieniem z serwera,
-  przyciskami do głosowania i wątkiem do dyskusji. Możesz wysłać 3 sugestie na godzinę. Gdy zmieni
-  się status sugestii, dostaniesz prywatną wiadomość.
+W ankiecie masz jeden głos. Kliknij inną odpowiedź, żeby go zmienić, albo tę samą, żeby go cofnąć.
+Wyniki zobaczysz po zamknięciu ankiety. Anonimowa ankieta nigdy nie pokazuje, kto głosował.
 
-## Kontakt z zarządem
-
-Wybierz kategorię na panelu zgłoszeń:
-
-| Przycisk | Do czego służy |
-| --- | --- |
-| **Question for the board** | Pytanie do zarządu |
-| **Report a violation** | Zgłoszenie naruszenia regulaminu |
-| **Appeal a penalty** | Odwołanie od kary |
-| **Proposal** | Propozycja |
-| **Report anonymously** | Anonimowe zgłoszenie naruszenia |
-
-Zwykłe zgłoszenie widzisz tylko Ty i zarząd. Gdy sprawa jest załatwiona, kliknij **Close**.
-
-**Report anonymously** wysyła zgłoszenie bez Twojego imienia. Zarząd nie może na nie odpowiedzieć,
-więc napisz od razu wszystko, co powinien wiedzieć.
-
-## Wiadomości o bezpieczeństwie i linki
+## Wiadomości o bezpieczeństwie
 
 | Komenda | Co robi |
 | --- | --- |
 | `/cve CVE-2021-44228` | Pokazuje ocenę, opis i źródła dla danego CVE |
 | `/cve-alerts subscribe fortinet` | Wysyła Ci prywatną wiadomość, gdy do słowa pasuje nowa luka wykorzystywana w atakach |
 | `/cve-alerts list`, `/cve-alerts unsubscribe` | Pokazuje lub usuwa Twoje słowa |
-| `/tag nazwa`, `/tags list` | Pokazuje zapisaną odpowiedź albo listę wszystkich |
-| `/resources` | Pokazuje materiały do nauki |
-
-## Starboard
-
-Dodaj reakcję ⭐ do wiadomości, która Ci się podoba. Gdy zbierze dość gwiazdek, bot skopiuje ją na
-starboard. Gwiazdka przy własnej wiadomości się nie liczy.
 
 ## Gdy bot usunie Twoją wiadomość
 
@@ -77,16 +50,13 @@ i tokeny.
 
 - Jeśli przez pomyłkę wyślesz hasło lub token, od razu je zmień. Ktoś mógł je zobaczyć.
 - Za kilka usuniętych wiadomości w krótkim czasie możesz dostać czasowe wyciszenie.
-- Jeśli uważasz, że kara była pomyłką, otwórz zgłoszenie **Appeal a penalty**.
+- Jeśli uważasz, że kara była pomyłką, napisz do kogoś z zarządu.
 
 ## Co bot zapisuje
 
 - Dziennik dla obsługi serwera zawiera zmienione i usunięte wiadomości, wejścia, wyjścia i zmiany
   ról. Bot domyślnie usuwa te wpisy ze swojej bazy po 90 dniach.
 - Ostrzeżenia i inne kary zostają w Twojej historii.
-- Zapis rozmowy z zamkniętego zgłoszenia bot trzyma w bazie domyślnie przez 365 dni.
-- Przy anonimowym zgłoszeniu bot zapisuje tylko skrót Twojego ID utworzony z tajnym kluczem, żeby
-  ograniczyć liczbę zgłoszeń. Nie zapisuje Twojego imienia ani ID.
 
 ## Bot nie wysyła mi prywatnych wiadomości
 

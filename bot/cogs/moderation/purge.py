@@ -55,7 +55,7 @@ class PurgeFilter:
 def protected_channel_ids(bot: PuszekBot) -> set[int]:
     """Channels that hold the audit trail. /purge refuses them, so staff cannot use the bot
     to delete the record of what they did."""
-    settings, tickets = bot.settings_store, bot.config.tickets
+    settings = bot.settings_store
     ids = {settings.get(f"channels.{kind.value}") for kind in LogChannel}
-    ids |= {settings.get("channels.alerts"), tickets.archive_channel, tickets.reports_channel}
+    ids.add(settings.get("channels.alerts"))
     return {int(i) for i in ids if i is not None}

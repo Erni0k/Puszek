@@ -8,7 +8,7 @@ import sys
 
 from pydantic import ValidationError
 
-from bot.config import ConfigError, Settings, describe_validation_error, load_bot_config
+from bot.config import BotConfig, ConfigError, Settings, describe_validation_error, load_bot_config
 from bot.core.bot import PuszekBot
 from bot.core.logging import setup_logging
 
@@ -20,28 +20,36 @@ async def _run(bot: PuszekBot, token: str) -> None:
         await bot.start(token)
 
 
-def main() -> int:
+def load_configuration() -> tuple[Settings, BotConfig] | None:
+    """Load ``.env`` and ``config.yaml`` and set up logging. Reports errors and returns
+    ``None`` when one of them is invalid."""
     try:
         settings = Settings()  # type: ignore[call-arg]
     except ValidationError as exc:
         print(f"Invalid environment settings: {describe_validation_error(exc)}", file=sys.stderr)
-        return 2
+        return None
 
-    token = settings.discord_token.get_secret_value()
     setup_logging(settings.log_level, secrets=settings.secret_values())
 
     try:
         config = load_bot_config(settings.config_path)
     except ConfigError as exc:
         log.error("%s", exc)
-        return 2
+        return None
     except ValidationError as exc:
         log.error("Invalid %s: %s", settings.config_path, describe_validation_error(exc))
-        return 2
+        return None
+    return settings, config
 
+
+def main() -> int:
+    loaded = load_configuration()
+    if loaded is None:
+        return 2
+    settings, config = loaded
     bot = PuszekBot(settings, config)
     try:
-        asyncio.run(_run(bot, token))
+        asyncio.run(_run(bot, settings.discord_token.get_secret_value()))
     except KeyboardInterrupt:
         log.info("Shutting down")
     return 0

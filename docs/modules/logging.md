@@ -21,9 +21,8 @@ logging:
   retention_days: 90
 ```
 
-Messages in tickets are never logged. If moderators can read `message_log`, add channels that
-only the board may see to `logging.ignored_channels`, or edits and deletions there end up in
-the log.
+If moderators can read `message_log`, add channels that only the board may see to
+`logging.ignored_channels`, or edits and deletions there end up in the log.
 
 Only messages in the bot's cache (by default the last 1000 messages it has seen since it
 started) can be logged when deleted or edited. These options are read from `config.yaml`

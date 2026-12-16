@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import pkgutil
 import sys
 
+import aiohttp
 import discord
 from discord.ext import commands
 
@@ -15,7 +17,7 @@ from bot.core.cooldowns import Cooldowns
 from bot.core.errors import report_error
 from bot.core.http import HttpClient
 from bot.core.modlog import ModLog
-from bot.core.modules import ModuleRegistry
+from bot.core.modules import ModuleRegistry, command_module
 from bot.core.settings import SettingsStore
 from bot.core.tree import PuszekTree
 from bot.db.base import create_engine, create_session_factory
@@ -29,8 +31,7 @@ def build_intents() -> discord.Intents:
     """Only the intents the bot needs.
 
     Guild messages, webhooks and integrations feed the logging module's events;
-    moderation delivers audit log entries (anti-nuke) and bans; reactions feed the
-    starboard.
+    moderation delivers audit log entries (anti-nuke) and bans.
     """
     intents = discord.Intents.none()
     intents.guilds = True
@@ -40,7 +41,6 @@ def build_intents() -> discord.Intents:
     intents.webhooks = True
     intents.integrations = True
     intents.moderation = True
-    intents.guild_reactions = True
     return intents
 
 
@@ -70,6 +70,7 @@ class PuszekBot(commands.Bot):
         self.db = create_session_factory(self.engine)
         self.settings_store = SettingsStore(self.db, config)
         self.modules = ModuleRegistry(self.db)
+        self._module_lock = asyncio.Lock()
         self.modlog = ModLog(self)
         self.cooldowns = Cooldowns(self)
         self.web = HttpClient(
@@ -100,10 +101,32 @@ class PuszekBot(commands.Bot):
     async def setup_hook(self) -> None:
         await self.load_state()
         await self.load_cogs()
+        await self.sync_commands()
+
+    async def sync_commands(self) -> None:
+        """Show the commands of enabled modules on the home guild and hide the others."""
         guild = discord.Object(id=self.home_guild_id)
-        self.tree.copy_global_to(guild=guild)
+        self.tree.clear_commands(guild=guild)
+        for command in self.tree.get_commands():
+            if self.modules.is_enabled(command_module(command)):
+                self.tree.add_command(command, guild=guild)
         synced = await self.tree.sync(guild=guild)
         log.info("Synced %d application commands to home guild", len(synced))
+
+    async def set_module_enabled(self, module: str, enabled: bool, *, actor_id: int) -> bool:
+        """Store a module's state and update the command list on Discord.
+
+        Returns ``False`` if the state was saved but Discord did not take the new list. One
+        change runs at a time, so an older list cannot overwrite a newer one.
+        """
+        async with self._module_lock:
+            await self.modules.set_enabled(module, enabled, actor_id=actor_id)
+            try:
+                await self.sync_commands()
+            except (discord.DiscordException, aiohttp.ClientError, OSError) as error:
+                await report_error(self, error, f"command sync for module {module}")
+                return False
+        return True
 
     async def leave_if_foreign(self, guild: discord.Guild) -> bool:
         """Leave ``guild`` unless it is the configured home guild."""

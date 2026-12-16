@@ -26,4 +26,4 @@ COPY alembic.ini ./
 COPY bot ./bot
 RUN mkdir -p /app/data && chown puszek:puszek /app/data
 USER puszek
-CMD ["sh", "-c", "python -m alembic upgrade heads && exec python -m bot.main"]
+CMD ["sh", "-c", "python -m bot.tools.check_config && python -m alembic upgrade heads && exec python -m bot.main"]

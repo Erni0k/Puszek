@@ -12,7 +12,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import aiohttp
 import discord
@@ -24,12 +24,12 @@ from bot.cogs.automod import detectors as det
 from bot.cogs.automod.models import PhishingDomain
 from bot.cogs.automod.native import SyncResult, desired_rules, sync_rules
 from bot.cogs.moderation import get_moderation
-from bot.cogs.tickets.logic import is_ticket_place
 from bot.core.cooldowns import CooldownBucket
 from bot.core.errors import UserFacingError, report_error
 from bot.core.http import HttpError
 from bot.core.modlog import LogChannel
 from bot.core.permissions import StaffLevel, require_staff, staff_level
+from bot.utils.channels import in_channels
 from bot.utils.embeds import Colour, Field, Trusted, info_embed, success_embed, truncate
 from bot.utils.secrets import KIND_LABELS, secret_kinds
 
@@ -66,23 +66,6 @@ class Violation:
     dm: str | None = None
     # Whether the message content may appear in the mod log.
     show_content: bool = True
-
-
-def channel_scope_ids(channel: Any) -> set[int]:
-    """The channel, its parent (for threads) and its category."""
-    ids = {channel.id}
-    parent = getattr(channel, "parent", None)
-    if getattr(channel, "parent_id", None):
-        ids.add(channel.parent_id)
-    for source in (channel, parent):
-        category_id = getattr(source, "category_id", None) if source is not None else None
-        if category_id:
-            ids.add(category_id)
-    return ids
-
-
-def in_channels(channel: Any, configured: Iterable[int]) -> bool:
-    return bool(channel_scope_ids(channel).intersection(configured))
 
 
 def message_text(message: discord.Message) -> str:
@@ -343,15 +326,6 @@ class Automod(commands.Cog):
                 )
         return None
 
-    async def ensure_postable(self, text: str) -> None:
-        """Raise :class:`UserFacingError` if the bot must not repost ``text`` for a member.
-        The bot's own messages are exempt from automod, so modules check before posting."""
-        violation = (
-            self.check_secrets(text) or self.check_phishing(text) or await self.check_invites(text)
-        )
-        if violation:
-            raise UserFacingError(f"This cannot be posted: {violation.rule.lower()}.")
-
     def check_bursts(self, user: int, text: str) -> Violation | None:
         """Rate, duplicate and cross-channel checks; needs the message tracked first."""
         opts = self.options
@@ -499,9 +473,8 @@ class Automod(commands.Cog):
             ("Detail", violation.detail, False),
             ("Action", outcome, False),
         ]
-        private = is_ticket_place(message.channel, self.bot.config.tickets)
         text = message_text(message)
-        if violation.show_content and text and not private:
+        if violation.show_content and text:
             fields.append(("Message", truncate(text, EXCERPT_LIMIT), False))
         await self.bot.modlog.send(
             LogChannel.MOD,

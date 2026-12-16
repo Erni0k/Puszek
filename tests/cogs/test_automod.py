@@ -9,10 +9,9 @@ import pytest
 
 from bot.cogs.automod import cog as automod_cog
 from bot.cogs.automod import detectors as det
-from bot.cogs.automod import get_automod
-from bot.cogs.automod.cog import Automod, channel_scope_ids, in_channels
+from bot.cogs.automod.cog import Automod
 from bot.cogs.automod.native import RULE_PREFIX, desired_rules, sync_rules
-from bot.config import BotConfig, NativeAutomodConfig, TicketsConfig
+from bot.config import BotConfig, NativeAutomodConfig
 from bot.core.errors import UserFacingError
 from bot.db.base import Base, create_engine, create_session_factory
 
@@ -388,13 +387,6 @@ def setup(db, monkeypatch):
     )  # fmt: skip
 
 
-def test_channel_scope() -> None:
-    thread = SimpleNamespace(id=1, parent_id=2, parent=SimpleNamespace(category_id=3))
-    assert channel_scope_ids(thread) == {1, 2, 3}
-    assert in_channels(make_channel(10, CATEGORY), [CATEGORY])
-    assert not in_channels(make_channel(10, None), [CATEGORY])
-
-
 async def test_exemptions(setup) -> None:
     cog, guild = setup.cog, setup.guild
     channel = setup.channels[0]
@@ -423,16 +415,6 @@ async def test_secret_is_deleted_and_explained_without_logging_content(setup) ->
     assert logged["title"] == "Automod: Secret in message"
     assert token not in repr(logged["fields"])
     setup.service.timeout.assert_not_awaited()
-
-
-@pytest.mark.parametrize("ticket", [True, False])
-async def test_ticket_content_stays_out_of_the_mod_log(setup, ticket) -> None:
-    tickets = {"category": CATEGORY if ticket else 1}
-    setup.bot.config = setup.bot.config.model_copy(update={"tickets": TicketsConfig(**tickets)})
-    text = "PLEASE HELP ME I WAS HARASSED BY SOMEONE"
-    await setup.cog.handle(make_message(setup.member, setup.channels[0], text))
-    logged = repr(setup.bot.modlog.send.await_args.kwargs["fields"])
-    assert (text in logged) is not ticket
 
 
 async def test_secret_check_runs_on_edits(setup) -> None:
@@ -549,28 +531,6 @@ async def test_unknown_invites_do_not_grow_the_cache(setup, monkeypatch) -> None
     for i in range(10):
         await setup.cog.resolve_invite(f"code{i}")
     assert len(setup.cog.invite_cache) <= 3
-
-
-async def test_member_text_reposted_by_the_bot_is_checked(setup) -> None:
-    setup.cog.phishing = frozenset({"evil.com"})
-    setup.bot.fetch_invite = AsyncMock(
-        return_value=SimpleNamespace(guild=SimpleNamespace(id=OTHER_GUILD))
-    )
-    for text, rule in (
-        ("ghp" + "_" + "Z9" * 18, "secret in message"),
-        ("https://evil.com", "phishing link"),
-        ("discord.gg/other", "invite to another server"),
-    ):
-        with pytest.raises(UserFacingError, match=rule):
-            await setup.cog.ensure_postable(text)
-    await setup.cog.ensure_postable("More CTF nights: https://ctftime.org")
-
-
-def test_get_automod(setup) -> None:
-    setup.bot.get_cog = {"Automod": setup.cog}.get
-    assert get_automod(setup.bot) is setup.cog
-    setup.bot.modules = SimpleNamespace(is_enabled_for=lambda obj: False)
-    assert get_automod(setup.bot) is None
 
 
 async def test_dangerous_attachment(setup) -> None:

@@ -101,6 +101,7 @@ def make_bot(clock, *, enabled: bool = True) -> MagicMock:
     bot.cooldowns.buttons = CooldownBucket(1, 5, clock)
     bot.cooldowns.autocomplete = CooldownBucket(15, 10, clock)
     bot.config = BotConfig.model_validate({"roles": {"board": [ROLE], "moderators": [ROLE + 1]}})
+    bot.modules.is_enabled.return_value = enabled
     bot.modules.is_enabled_for.return_value = enabled
     return bot
 
@@ -164,7 +165,7 @@ async def test_tree_rejects_other_guild(clock) -> None:
 async def test_tree_blocks_disabled_module(clock) -> None:
     bot = make_bot(clock, enabled=False)
     interaction = make_interaction(bot)
-    interaction.command = SimpleNamespace(binding=object())
+    interaction.command = SimpleNamespace(module="bot.cogs.feeds.cog")
     with pytest.raises(ModuleDisabledError):
         await make_tree(bot).interaction_check(interaction)
 

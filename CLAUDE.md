@@ -50,10 +50,12 @@ bot/
   cogs/             one package per module, loaded automatically
   db/base.py        SQLAlchemy Base, engine and session factory
   db/migrations/    Alembic environment; all revisions in versions/
-  tools/            command-line tools: invite (invite link), bootstrap (log channels, roles)
+  tools/            command-line tools: invite (invite link), bootstrap (log channels, roles),
+                    check_config (validates .env and config.yaml before migrations)
   utils/            shared helpers (embeds.py: house-style embeds with escaping;
                     secrets.py: secret detection and redaction;
-                    coalesce.py: merging bursts of message refreshes)
+                    coalesce.py: merging bursts of message refreshes;
+                    channels.py: matching channels against configured IDs)
 tests/              pytest; cog tests in tests/cogs/, saved responses in tests/fixtures/
 backup/             backup container (SQLite copy, age encryption, rclone upload)
 docs/               documentation site (MkDocs, mkdocs.yml), one page per module in modules/
@@ -135,7 +137,8 @@ exposes them.
   may not run the command.
 - **Module state.** Commands of a disabled module are blocked by the tree. Event
   listeners are not: start each listener with
-  `if not self.bot.modules.is_enabled_for(self): return`.
+  `if not self.bot.modules.is_enabled_for(self): return`. Change a state only with
+  `bot.set_module_enabled(...)`, which also updates the command list on Discord.
 - **Logging to channels.** Use `await self.bot.modlog.send(LogChannel.MOD, title=...,
   description=..., fields=[(name, value, inline)], user=member)`. Pass user content
   (message text, names, reasons) as plain strings: it is escaped. Wrap only bot-built
@@ -164,9 +167,5 @@ exposes them.
 - Never log the token or print `Settings`; validation errors are reported without input
   values.
 - Treat all user input (message content, URLs, feed data) as untrusted.
-- Before the bot posts text written by a member outside an embed-only staff channel, run
-  `get_automod(bot).ensure_postable(text)`: automod skips the bot's own messages.
-- Do not copy ticket content to other channels; check `is_ticket_place` from
-  `bot.cogs.tickets.logic`.
 - `tests/test_security.py` checks these rules. A new command that any member may use must be
   added to `PUBLIC_COMMANDS` there.

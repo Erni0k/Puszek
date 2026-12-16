@@ -14,10 +14,10 @@ bot's code.
   | `/cve` | 3 per 30 seconds |
   | `/purge` | 2 per 10 seconds |
   | `/lockdown`, `/unlockdown` | 1 per 30 seconds |
-  | `/suggest` | 3 per hour |
   | `/backup create` | 2 per hour |
 
-- **Disabled modules.** Commands of a module turned off with `/module disable` do not work.
+- **Disabled modules.** Commands of a module turned off with `/module disable` do not work
+  and are not shown on Discord.
 
 ## All commands
 

@@ -39,7 +39,7 @@ def test_command_lists_options_and_limits(commands) -> None:
 
 def test_every_module_has_a_page(commands) -> None:
     pages = {path.stem for path in (DOCS / "modules").glob("*.md")} - {"index"}
-    assert pages == set(commands) - {"system"} | {"logging", "starboard"}
+    assert pages == set(commands) - {"system"} | {"logging"}
 
 
 def test_settings_table_is_complete() -> None:
@@ -58,7 +58,7 @@ def test_every_placeholder_has_a_generator() -> None:
 
 def test_links_out_of_docs_go_to_github() -> None:
     text = "[a](../../SECURITY.md#x) [b](../commands.md)"
-    linked = hooks.link_repository_files(text, "modules/tickets.md", "https://example.com/blob")
+    linked = hooks.link_repository_files(text, "modules/events.md", "https://example.com/blob")
     assert linked == "[a](https://example.com/blob/SECURITY.md#x) [b](../commands.md)"
 
 

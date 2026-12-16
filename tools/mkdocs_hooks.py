@@ -17,6 +17,7 @@ from discord import app_commands
 
 from bot.config import BotConfig, Settings
 from bot.core.bot import PuszekBot
+from bot.core.modules import command_module
 from bot.core.permissions import StaffLevel, staff_checks
 from bot.core.settings import SPECS
 
@@ -57,7 +58,7 @@ async def _load_commands() -> dict[str, list[app_commands.Command[Any, ..., Any]
     modules: defaultdict[str, list[app_commands.Command[Any, ..., Any]]] = defaultdict(list)
     for command in bot.tree.walk_commands():
         if isinstance(command, app_commands.Command):
-            modules[command.module.split(".")[2]].append(command)
+            modules[command_module(command)].append(command)
     for name in list(bot.cogs):
         await bot.remove_cog(name)
     await bot.engine.dispose()

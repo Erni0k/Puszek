@@ -22,10 +22,6 @@ channels:
   news: null
   # New entries of the CISA Known Exploited Vulnerabilities (KEV) catalog
   cve_alerts: null
-  # Suggestions posted with /suggest (each gets a discussion thread)
-  suggestions: null
-  # Copies of messages that reached starboard.threshold stars
-  starboard: null
 
 roles:
   # Club board: admin level (/config, /module). Only editable here, not with /config.
@@ -69,7 +65,6 @@ logging:
   ignore_bots: true
   # Channel or category IDs whose messages are not logged (threads inside are skipped too).
   # Moderators can read the message log, so list channels only the board may see here.
-  # Tickets are always skipped.
   ignored_channels: []
   # Stored log events older than this are deleted
   retention_days: 90
@@ -89,8 +84,8 @@ moderation:
       action: kick
   # Added to the DM sent to warned, timed out, kicked and banned members
   appeal_message: >-
-    If you think this was a mistake, you can appeal by opening a ticket on the
-    server, or by contacting a board member if you cannot access it.
+    If you think this was a mistake, you can appeal by contacting a
+    board member.
 
 # Onboarding module (welcome message, rules, form, quarantine)
 onboarding:
@@ -195,34 +190,6 @@ antiraid:
   backup_keep: 14
   backup_hour_utc: 3
 
-# Tickets module. Tickets are visible only to their author and roles.board.
-tickets:
-  # "thread": private threads in parent_channel (needs Create Private Threads)
-  # "channel": text channels in category (needs Manage Channels)
-  mode: thread
-  parent_channel: null
-  category: null
-  # Closed tickets: transcript (.txt) posted here; always also stored in the database
-  archive_channel: null
-  # Anonymous violation reports (board only). Also needs TICKET_HASH_SALT in .env.
-  reports_channel: null
-  # Tickets one person can open within the window, closed ones included
-  open_limit: 5
-  open_window_hours: 24
-  # Anonymous reports per person within the window
-  anonymous_limit: 3
-  anonymous_window_hours: 24
-  # Oldest messages kept in a transcript
-  transcript_message_limit: 2000
-  # Transcripts are deleted from the database this many days after the ticket was closed.
-  # Files in archive_channel are not deleted.
-  transcript_retention_days: 365
-  # Posted by /tickets panel post above the buttons
-  panel_title: "Contact the board"
-  panel_text: >-
-    Pick a category to open a private ticket that only you and the board can see.
-    To report a violation without your name, use **Report anonymously**.
-
 # Feeds module: RSS news to channels.news, CISA KEV to channels.cve_alerts, /cve lookups.
 # Every feed host must also be in http.allowed_domains. See docs/modules/feeds.md to add a feed.
 feeds:
@@ -244,35 +211,6 @@ feeds:
   max_kev_per_check: 10
   cve_cache_hours: 24          # /cve answers are cached this long
   max_subscriptions_per_user: 10
-
-# Knowledge module. Tags are managed with /tags; these are the /resources link lists.
-knowledge:
-  resources:
-    - name: Web
-      links:
-        - title: "PortSwigger Web Security Academy"
-          url: "https://portswigger.net/web-security"
-          description: "Free web security labs"
-        - title: "OWASP Top 10"
-          url: "https://owasp.org/www-project-top-ten/"
-    - name: CTF
-      links:
-        - title: "picoCTF"
-          url: "https://picoctf.org/"
-          description: "Beginner-friendly CTF practice"
-        - title: "CTFtime"
-          url: "https://ctftime.org/"
-
-# Starboard module. The channel is channels.starboard.
-starboard:
-  # Stars needed to reach the starboard; the author's own star does not count.
-  # Also editable with /config set.
-  threshold: 3
-  # The reaction that counts as a star: a Unicode emoji or a custom one as <:name:id>
-  emoji: "⭐"
-  # Channel or category IDs whose messages never reach the starboard. Private and NSFW
-  # channels are always skipped.
-  ignored_channels: []
 
 # Time zone for dates typed in /event create and /announce (IANA name)
 timezone: "Europe/Warsaw"

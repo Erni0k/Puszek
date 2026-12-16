@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import logging
 import sys
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import discord
@@ -39,6 +40,28 @@ def test_main_error_does_not_echo_token(
     assert "super-secret-token-value" not in captured.err + captured.out
 
 
+def test_check_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from bot.tools import check_config
+
+    monkeypatch.setattr("bot.main.setup_logging", lambda *args, **kwargs: None)
+    monkeypatch.setenv("DISCORD_TOKEN", "x")
+    monkeypatch.setenv("GUILD_ID", "1")
+    config = tmp_path / "config.yaml"
+    config.write_text("channels: {}\n", encoding="utf-8")
+    assert check_config.main() == 0
+    config.write_text("tickets: {}\n", encoding="utf-8")
+    assert check_config.main() == 2
+    assert "tickets" in caplog.text
+
+
+def test_container_checks_the_config_before_migrating() -> None:
+    dockerfile = (Path(__file__).parent.parent / "Dockerfile").read_text(encoding="utf-8")
+    command = dockerfile[dockerfile.index("CMD [") :]
+    assert command.index("bot.tools.check_config && ") < command.index("alembic upgrade")
+
+
 @pytest.fixture
 def bot(tmp_path):
     from bot.core.bot import PuszekBot
@@ -61,7 +84,6 @@ def test_intents_are_minimal(bot) -> None:
     expected.webhooks = True
     expected.integrations = True
     expected.moderation = True
-    expected.guild_reactions = True
     assert bot.intents == expected
 
 

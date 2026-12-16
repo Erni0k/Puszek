@@ -46,9 +46,6 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///data/puszek.db"
     log_level: LogLevel = "INFO"
     config_path: Path = Path("config.yaml")
-    # Secret salt for hashing the authors of anonymous ticket reports. Without it
-    # anonymous reports are off.
-    ticket_hash_salt: SecretStr | None = None
     # NVD API key for /cve: raises the lookup limit from 5 to 50 requests per 30 s.
     nvd_api_key: SecretStr | None = None
     # Pinged every minute while the bot is connected to Discord (Healthchecks.io, Uptime
@@ -60,15 +57,6 @@ class Settings(BaseSettings):
     def _token_not_blank(cls, value: SecretStr) -> SecretStr:
         if not value.get_secret_value().strip():
             raise ValueError("must not be empty")
-        return value
-
-    @field_validator("ticket_hash_salt")
-    @classmethod
-    def _salt_long_enough(cls, value: SecretStr | None) -> SecretStr | None:
-        if value is None or not value.get_secret_value().strip():
-            return None
-        if len(value.get_secret_value()) < 32:
-            raise ValueError("must have at least 32 characters")
         return value
 
     @field_validator("nvd_api_key")
@@ -98,7 +86,7 @@ class Settings(BaseSettings):
 
     def secret_values(self) -> list[str]:
         """Values that must never appear in logs or messages."""
-        optional = (self.ticket_hash_salt, self.nvd_api_key, self.heartbeat_url)
+        optional = (self.nvd_api_key, self.heartbeat_url)
         return [self.discord_token.get_secret_value()] + [
             secret.get_secret_value() for secret in optional if secret is not None
         ]
@@ -137,10 +125,6 @@ class ChannelsConfig(_Strict):
     news: PositiveInt | None = None
     # New entries of the CISA Known Exploited Vulnerabilities catalog
     cve_alerts: PositiveInt | None = None
-    # Suggestions posted with /suggest
-    suggestions: PositiveInt | None = None
-    # Copies of messages that reached starboard.threshold stars
-    starboard: PositiveInt | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -280,10 +264,7 @@ class ModerationConfig(_Strict):
     escalation_window_days: PositiveInt = 30
     escalation: list[EscalationStep] = Field(default_factory=_default_escalation)
     appeal_message: str = Field(
-        default=(
-            "If you think this was a mistake, you can appeal by opening a ticket on the "
-            "server, or by contacting a board member if you cannot access it."
-        ),
+        default="If you think this was a mistake, you can appeal by contacting a board member.",
         min_length=1,
         max_length=1000,
     )
@@ -487,42 +468,6 @@ class AntiraidConfig(_Strict):
     backup_hour_utc: int = Field(default=3, ge=0, le=23)
 
 
-class TicketsConfig(_Strict):
-    """Tickets module. Tickets are private threads in ``parent_channel`` (mode
-    ``thread``) or channels in ``category`` (mode ``channel``), visible to the author
-    and ``roles.board``."""
-
-    mode: Literal["thread", "channel"] = "thread"
-    # Posted by /tickets panel post above the buttons
-    panel_title: str = Field(default="Contact the board", min_length=1, max_length=256)
-    panel_text: str = Field(
-        default=(
-            "Pick a category to open a private ticket that only you and the board can see. "
-            "To report a violation without your name, use **Report anonymously**."
-        ),
-        min_length=1,
-        max_length=4000,
-    )
-    # Text channel the private threads are created in (mode "thread")
-    parent_channel: PositiveInt | None = None
-    # Category the ticket channels are created in (mode "channel")
-    category: PositiveInt | None = None
-    # Transcripts of closed tickets are posted here as .txt files
-    archive_channel: PositiveInt | None = None
-    # Anonymous violation reports are posted here (board only)
-    reports_channel: PositiveInt | None = None
-    # Tickets one person can open within the window, closed ones included
-    open_limit: int = Field(default=5, ge=1, le=100)
-    open_window_hours: int = Field(default=24, ge=1, le=720)
-    # Anonymous reports per person within the window
-    anonymous_limit: int = Field(default=3, ge=1, le=50)
-    anonymous_window_hours: int = Field(default=24, ge=1, le=720)
-    # Messages included in a transcript (the oldest ones)
-    transcript_message_limit: int = Field(default=2000, ge=10, le=10_000)
-    # Transcripts of tickets closed longer ago than this are deleted from the database
-    transcript_retention_days: int = Field(default=365, ge=1, le=3650)
-
-
 def _check_https_url(value: str) -> str:
     if not re.fullmatch(r"https://[^\s<>()\[\]]+", value):
         raise ValueError("must be an https:// URL without spaces or brackets")
@@ -586,74 +531,6 @@ class FeedsConfig(_Strict):
         return None if value is None else _check_https_url(value)
 
 
-class ResourceLink(_Strict):
-    title: str = Field(min_length=1, max_length=100)
-    url: str
-    description: str | None = Field(default=None, max_length=200)
-
-    @field_validator("url")
-    @classmethod
-    def _valid_url(cls, value: str) -> str:
-        return _check_https_url(value)
-
-
-class ResourceCategory(_Strict):
-    name: str = Field(min_length=1, max_length=50)
-    links: list[ResourceLink] = Field(min_length=1, max_length=20)
-
-
-def _default_resources() -> list[ResourceCategory]:
-    return [
-        ResourceCategory(
-            name="Web",
-            links=[
-                ResourceLink(
-                    title="PortSwigger Web Security Academy",
-                    url="https://portswigger.net/web-security",
-                    description="Free web security labs",
-                ),
-                ResourceLink(title="OWASP Top 10", url="https://owasp.org/www-project-top-ten/"),
-            ],
-        ),
-        ResourceCategory(
-            name="CTF",
-            links=[
-                ResourceLink(
-                    title="picoCTF",
-                    url="https://picoctf.org/",
-                    description="Beginner-friendly CTF practice",
-                ),
-                ResourceLink(title="CTFtime", url="https://ctftime.org/"),
-            ],
-        ),
-    ]
-
-
-class KnowledgeConfig(_Strict):
-    """Knowledge module: link lists shown by ``/resources``. Tags live in the database."""
-
-    resources: list[ResourceCategory] = Field(default_factory=_default_resources, max_length=25)
-
-    @field_validator("resources")
-    @classmethod
-    def _unique_names(cls, value: list[ResourceCategory]) -> list[ResourceCategory]:
-        names = [category.name.casefold() for category in value]
-        if len(names) != len(set(names)):
-            raise ValueError("each resource category needs a different name")
-        return value
-
-
-class StarboardConfig(_Strict):
-    """Starboard module. The channel is ``channels.starboard``."""
-
-    # Stars from other members needed to reach the starboard (editable with /config)
-    threshold: int = Field(default=3, ge=1, le=100)
-    # The reaction that counts as a star (a Unicode emoji or <:name:id>)
-    emoji: str = Field(default="⭐", min_length=1, max_length=64)
-    # Channel or category IDs whose messages never reach the starboard
-    ignored_channels: list[PositiveInt] = Field(default_factory=list)
-
-
 class BotConfig(_Strict):
     """Server layout loaded from ``config.yaml``."""
 
@@ -668,10 +545,7 @@ class BotConfig(_Strict):
     onboarding: OnboardingConfig = Field(default_factory=OnboardingConfig)
     automod: AutomodConfig = Field(default_factory=AutomodConfig)
     antiraid: AntiraidConfig = Field(default_factory=AntiraidConfig)
-    tickets: TicketsConfig = Field(default_factory=TicketsConfig)
     feeds: FeedsConfig = Field(default_factory=FeedsConfig)
-    knowledge: KnowledgeConfig = Field(default_factory=KnowledgeConfig)
-    starboard: StarboardConfig = Field(default_factory=StarboardConfig)
     # IANA time zone for dates typed in commands (events, scheduled announcements)
     timezone: str = "Europe/Warsaw"
 

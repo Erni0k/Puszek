@@ -2,7 +2,7 @@
 
 Discord bot for a student cybersecurity club. It replaces MEE6 and Carl-bot with one
 self-hosted bot for one server: moderation, automod, anti-raid, logs, onboarding, role panels,
-tickets, events, polls, suggestions and security news.
+events, polls and security news.
 
 **Documentation: <https://erni0k.github.io/Puszek/>**
 

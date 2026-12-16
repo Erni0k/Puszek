@@ -29,7 +29,8 @@ MEE6 and Carl-bot dashboards and with their list commands:
 - log channels and which events go where;
 - automod rules: banned words, link and invite filters, spam limits, punishments,
   exempt roles and channels;
-- tags: names and contents (Carl-bot `?tag list`, then `?tag raw <name>` for each);
+- tags: names and contents (Carl-bot `?tag list`, then `?tag raw <name>` for each). Puszek has
+  no tags, so post the ones you still need in a channel;
 - moderation: the mute role, if any, the warning punishments, who has moderator rights
   in each bot;
 - anything else they do (levels, custom commands, timers), to decide whether it is still
@@ -66,11 +67,7 @@ members with recent warnings, and keep it with the board.
    /module disable name:roles
    /module disable name:events
    /module disable name:announcements
-   /module disable name:tickets
    /module disable name:feeds
-   /module disable name:knowledge
-   /module disable name:suggestions
-   /module disable name:starboard
    ```
 
    `/module list` shows the result. The state is stored in the database, so it survives
@@ -92,10 +89,9 @@ welcome messages, two punishments or two deleted-message entries.
 1. Logs
 2. Moderation
 3. Automod (and anti-raid)
-4. Tags
-5. Welcome and onboarding
-6. Reaction roles
-7. The new modules (events, announcements, tickets, feeds, suggestions, starboard). They
+4. Welcome and onboarding
+5. Reaction roles
+6. The new modules (events, announcements, feeds). They
    replace nothing, so turn them on when the board is ready.
 
 ### Stage 4: removing MEE6 and Carl-bot
@@ -171,18 +167,6 @@ test. The [module pages](modules/index.md) describe every option.
 - [ ] Old automod off in both bots, the same day
 - [ ] `antiraid` on; `channels.alerts` set and the board role mentionable
 
-### Tags
-
-| | |
-| --- | --- |
-| Puszek | `knowledge` module: `/tags add <name>` for each Carl-bot tag. Names: lower case, a-z, digits, `-`, `_`, up to 32 characters. |
-| Turn off | Carl-bot tags (*Tags* in the dashboard, or delete them with `?tag delete`). |
-| Test | `/tag <name>` shows every tag; mentions in tags do not ping. |
-
-- [ ] Every tag recreated (Carl-bot TagScript like `{user}` or `{args}` becomes plain text)
-- [ ] Members told that `?tag name` is now `/tag name`
-- [ ] Carl-bot tags removed
-
 ### Moderation
 
 | | |
@@ -222,10 +206,9 @@ What to do:
 2. If you use stat counter channels, give Statbot **Manage Channels** only on those
    channels (channel settings, *Permissions*, add Statbot), not on the role.
 3. Hide channels whose activity should not be counted, or whose content it should not
-   see: board, staff, log and ticket channels. Add Statbot to the channel or category
-   permissions with **View Channel: denied**. Puszek's `puszek-logs` category and private
-   ticket threads are already hidden from it, because Statbot's role is not allowed in
-   them.
+   see: board, staff and log channels. Add Statbot to the channel or category
+   permissions with **View Channel: denied**. Puszek's `puszek-logs` category is
+   already hidden from it, because Statbot's role is not allowed in it.
 4. Keep Statbot's role below Puszek and the staff roles, so it can never manage them.
 5. In *Server Settings, Integrations, Statbot*, limit who can use its commands if they
    should be staff-only.
