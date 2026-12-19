@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { createApiClient } from "./api/client";
@@ -10,9 +10,10 @@ const HTML_NAME = '<img src=x onerror="alert(1)"><b>Mallory</b>';
 function renderApp(routes: Record<string, () => Response>, path = "/") {
   const onUnauthorized = vi.fn();
   const onForbidden = vi.fn();
-  const client = createApiClient({ fetch: fakeFetch(routes), onUnauthorized, onForbidden });
+  const fetch = fakeFetch(routes);
+  const client = createApiClient({ fetch, onUnauthorized, onForbidden });
   const view = renderWithClient(<App />, client, path);
-  return { ...view, onUnauthorized, onForbidden };
+  return { ...view, fetch, onUnauthorized, onForbidden };
 }
 
 describe("app", () => {
@@ -66,12 +67,25 @@ describe("app", () => {
     expect(screen.getByText("e-42")).toBeTruthy();
   });
 
-  it("shows the login error from the address as text", () => {
-    renderApp({}, `/login?error=${encodeURIComponent("<b>denied</b>")}`);
-    expect(screen.getByText("The login failed: <b>denied</b>")).toBeTruthy();
+  it("ignores an error text in the login address", () => {
+    renderApp({}, `/login?error=${encodeURIComponent("Log in at evil.example")}`);
+    expect(screen.queryByText(/evil\.example/)).toBeNull();
     expect(screen.getByRole("link", { name: "Log in with Discord" }).getAttribute("href")).toBe(
       "/auth/login",
     );
+  });
+
+  it("logs out once and shows the login page", async () => {
+    const { fetch } = renderApp({
+      "/api/me": () => jsonResponse(makeMe()),
+      "/api/status": () => jsonResponse(makeStatus()),
+      "/auth/logout": () => jsonResponse({ status: "logged_out" }),
+    });
+    const button = await screen.findByRole("button", { name: "Log out" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(await screen.findByText("You have logged out.")).toBeTruthy();
+    expect(fetch.mock.calls.filter(([path]) => path === "/auth/logout")).toHaveLength(1);
   });
 
   it("hides admin pages from moderators", async () => {

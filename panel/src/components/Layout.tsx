@@ -12,7 +12,13 @@ const loadMe = (client: ApiClient) => client.me();
 
 export function Layout() {
   const { result, reload } = useApiData(loadMe);
-  if (result.state === "loading") return <p className="page-message">Loading…</p>;
+  if (result.state === "loading") {
+    return (
+      <p className="page-message" role="status">
+        Loading…
+      </p>
+    );
+  }
   if (result.state === "error") {
     return (
       <main className="page-message">
@@ -46,11 +52,15 @@ function LogoutButton() {
   const client = useApi();
   const navigate = useNavigate();
   const [error, setError] = useState<ApiError | null>(null);
+  const [pending, setPending] = useState(false);
 
   async function logout() {
+    setPending(true);
+    setError(null);
     try {
       await client.logout();
     } catch (caught) {
+      setPending(false);
       if (caught instanceof ApiError) {
         setError(caught);
         return;
@@ -62,8 +72,8 @@ function LogoutButton() {
 
   return (
     <>
-      <button type="button" className="button" onClick={() => void logout()}>
-        Log out
+      <button type="button" className="button" disabled={pending} onClick={() => void logout()}>
+        {pending ? "Logging out…" : "Log out"}
       </button>
       {error && <ErrorMessage error={error} />}
     </>

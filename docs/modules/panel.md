@@ -138,15 +138,16 @@ directly can set the header.
 The frontend in `panel/` is a React app written in TypeScript and built with Vite. It has
 these pages:
 
-- **Login.** A button that opens `/auth/login`. If the address has `?error=`, the page shows
-  that text.
+- **Login.** A button that opens `/auth/login`.
 - **Status.** The data from `/api/status`: version, uptime, latency, member count and the
   state of each module.
 - **No access.** Shown when the API answers 403.
 
 The menu shows only the pages the user's level allows. Each page and its level are listed in
 `panel/src/routes.ts`. All requests go through `panel/src/api/client.ts`. On 401 it opens the
-login page and on 403 the no-access page. Other errors show the message and the `error_id`.
+login page. A 403 from `/api/me` opens the no-access page. After a 403 from any other route,
+for example a missing level or an old CSRF token, the client asks `/api/me` again: that loads
+a fresh token or opens the right page. Errors show the message and the `error_id`.
 The panel shows names and other Discord data as text only. ESLint rejects
 `dangerouslySetInnerHTML` and `innerHTML`.
 

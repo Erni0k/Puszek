@@ -21,8 +21,12 @@ export function useApiData<T>(load: (client: ApiClient) => Promise<T>) {
       },
       (error: unknown) => {
         if (!current) return;
-        if (!(error instanceof ApiError)) throw error;
-        setResult({ state: "error", error });
+        // Anything but an ApiError is a bug: throw it during render so it reaches the
+        // router's error page instead of leaving the page on "Loading…".
+        setResult(() => {
+          if (error instanceof ApiError) return { state: "error", error };
+          throw error;
+        });
       },
     );
     return () => {

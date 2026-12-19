@@ -49,7 +49,9 @@ export class ApiError extends Error {
   }
 }
 
+const ME_PATH = "/api/me";
 const NETWORK_ERROR = "Cannot reach the bot.";
+const INVALID_RESPONSE = "The bot sent an answer the panel cannot read.";
 
 const FALLBACK_MESSAGES: Record<number, string> = {
   401: "Your session has ended. Log in again.",
@@ -114,10 +116,26 @@ export function createApiClient({
     if (!response.ok) {
       const error = await toApiError(response);
       if (error.status === 401) onUnauthorized();
-      if (error.status === 403) onForbidden();
+      if (error.status === 403) {
+        // A 403 from /api/me means the panel access is gone. Elsewhere it may only be a
+        // missing level or a stale CSRF token, so ask /api/me: it ends up on the right page
+        // and loads a fresh token, and this request's error stays on the page that made it.
+        if (path === ME_PATH) onForbidden();
+        else void me().catch(() => undefined);
+      }
       throw error;
     }
-    return (await response.json()) as T;
+    try {
+      return (await response.json()) as T;
+    } catch {
+      throw new ApiError(response.status, INVALID_RESPONSE);
+    }
+  }
+
+  async function me(): Promise<Me> {
+    const answer = await get<Me>(ME_PATH);
+    csrfToken = answer.csrf_token;
+    return answer;
   }
 
   const get = <T>(path: string) => request<T>("GET", path);
@@ -132,15 +150,17 @@ export function createApiClient({
     put,
     patch,
     delete: del,
-    async me(): Promise<Me> {
-      const me = await get<Me>("/api/me");
-      csrfToken = me.csrf_token;
-      return me;
-    },
+    me,
     status: () => get<Status>("/api/status"),
+    /** Ends the session. A session that has already ended (401) counts as logged out. */
     async logout(): Promise<void> {
-      await post("/auth/logout");
-      csrfToken = null;
+      try {
+        await post("/auth/logout");
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 401)) throw error;
+      } finally {
+        csrfToken = null;
+      }
     },
   };
 }

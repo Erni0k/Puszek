@@ -62,13 +62,39 @@ describe("api client", () => {
     expect(onForbidden).not.toHaveBeenCalled();
   });
 
-  it("calls onForbidden on 403", async () => {
+  it("calls onForbidden when /api/me answers 403", async () => {
     const { client, onUnauthorized, onForbidden } = setup({
+      "/api/me": () => jsonResponse({ error: "No access.", error_id: null }, 403),
+    });
+    await expect(client.me()).rejects.toBeInstanceOf(ApiError);
+    expect(onForbidden).toHaveBeenCalledOnce();
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it("checks /api/me after a 403 elsewhere and leaves the error to the page", async () => {
+    const { client, fetch, onForbidden } = setup({
+      "/api/me": () => jsonResponse(makeMe({ csrf_token: "fresh" })),
+      "/api/settings": () => jsonResponse({ error: "Needs admin.", error_id: null }, 403),
+      "/auth/logout": () => jsonResponse({ status: "logged_out" }),
+    });
+    await expect(client.post("/api/settings")).rejects.toMatchObject({
+      status: 403,
+      message: "Needs admin.",
+    });
+    expect(fetch.mock.calls[1]?.[0]).toBe("/api/me");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(onForbidden).not.toHaveBeenCalled();
+    await client.post("/auth/logout");
+    expect(headersOf(fetch, 2)["X-CSRF-Token"]).toBe("fresh");
+  });
+
+  it("calls onForbidden when the check after a 403 fails too", async () => {
+    const { client, onForbidden } = setup({
+      "/api/me": () => jsonResponse({ error: "No access.", error_id: null }, 403),
       "/api/status": () => jsonResponse({ error: "No access.", error_id: null }, 403),
     });
     await expect(client.status()).rejects.toBeInstanceOf(ApiError);
-    expect(onForbidden).toHaveBeenCalledOnce();
-    expect(onUnauthorized).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(onForbidden).toHaveBeenCalledOnce());
   });
 
   it("returns the 503 message and the error ID without redirecting", async () => {
@@ -102,6 +128,27 @@ describe("api client", () => {
       message: "The request failed (HTTP 502).",
       errorId: null,
     });
+  });
+
+  it("reports a body that is not JSON on success as an ApiError", async () => {
+    const { client } = setup({ "/api/status": () => new Response("<html>", { status: 200 }) });
+    await expect(client.status()).rejects.toMatchObject({ status: 200, errorId: null });
+  });
+
+  it("treats logout of an ended session as logged out and forgets the token", async () => {
+    let calls = 0;
+    const { client, fetch, onUnauthorized } = setup({
+      "/api/me": () => jsonResponse(makeMe()),
+      "/auth/logout": () =>
+        calls++ === 0
+          ? jsonResponse({ error: "Log in first.", error_id: null }, 401)
+          : jsonResponse({ status: "logged_out" }),
+    });
+    await client.me();
+    await expect(client.logout()).resolves.toBeUndefined();
+    expect(onUnauthorized).toHaveBeenCalledOnce();
+    await client.post("/auth/logout");
+    expect(headersOf(fetch, 2)["X-CSRF-Token"]).toBeUndefined();
   });
 
   it("reports a network failure as status 0", async () => {

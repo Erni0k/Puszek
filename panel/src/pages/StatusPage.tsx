@@ -15,7 +15,7 @@ export function StatusPage() {
           Refresh
         </button>
       </div>
-      {result.state === "loading" && <p>Loading…</p>}
+      {result.state === "loading" && <p role="status">Loading…</p>}
       {result.state === "error" && <ErrorMessage error={result.error} onRetry={reload} />}
       {result.state === "ready" && <StatusView status={result.data} />}
     </section>
