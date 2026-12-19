@@ -16,6 +16,7 @@ need a channel or a role before they do anything.
 | [Announcements and polls](announcements.md) | `announcements` | Announcements with a preview and schedule, polls | Nothing |
 | [Feeds](feeds.md) | `feeds` | Security news, KEV alerts, CVE lookups | `channels.news`, `channels.cve_alerts` |
 | [Admin and system](admin.md) | `admin`, `system` | Settings, modules and bot status | Nothing |
+| [Web panel](panel.md) | `panel` | Web panel with Discord login | `panel.enabled`, `PANEL_CLIENT_SECRET` |
 
 Set channels and roles with `/config set`, for example `/config set channels.news #news`. The
 [configuration page](../configuration.md) lists every setting.

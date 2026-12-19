@@ -177,6 +177,7 @@ that has only the `read:packages` scope:
 | `NVD_API_KEY` | optional, see [Feeds](modules/feeds.md) |
 | `HEARTBEAT_URL` | ping URL from section 6 |
 | `PUSZEK_TAG` | optional, pins the image version (section 8) |
+| `PANEL_CLIENT_SECRET` | optional, for the [web panel](modules/panel.md) |
 
 ### 4.3 `config.yaml`
 

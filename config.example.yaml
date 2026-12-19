@@ -212,6 +212,17 @@ feeds:
   cve_cache_hours: 24          # /cve answers are cached this long
   max_subscriptions_per_user: 10
 
+# Web panel served by the bot. See docs/modules/panel.md.
+panel:
+  enabled: false
+  host: "127.0.0.1"            # 0.0.0.0 only in a container published on 127.0.0.1
+  port: 8080
+  public_url: null             # e.g. "https://puszek.example.ts.net"; required when enabled
+  session_hours: 8
+  static_dir: "panel/dist"     # built frontend; not served when missing
+  trusted_proxy: false         # take the client address from client_ip_header
+  client_ip_header: "X-Forwarded-For"
+
 # Time zone for dates typed in /event create and /announce (IANA name)
 timezone: "Europe/Warsaw"
 
@@ -222,6 +233,7 @@ http:
     - raw.githubusercontent.com    # automod phishing domain list
     - www.cisa.gov                 # CISA KEV catalog
     - services.nvd.nist.gov        # /cve lookups
+    - discord.com                  # web panel login (OAuth2)
     # RSS feeds in feeds.rss
     - sekurak.pl
     - feeds.feedburner.com

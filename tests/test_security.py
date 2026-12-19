@@ -6,12 +6,17 @@ import ast
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
+import aiohttp
 import pytest
+from aiohttp.test_utils import TestClient, TestServer
 from discord import app_commands
 
-from bot.config import BotConfig, Settings
+from bot.cogs.panel.server import create_app
+from bot.config import BotConfig, PanelConfig, Settings
 from bot.core.bot import ALLOWED_MENTIONS, PuszekBot
+from bot.core.modules import ModuleRegistry
 from bot.core.permissions import staff_checks
 
 BOT_DIR = Path(__file__).parent.parent / "bot"
@@ -73,6 +78,37 @@ async def test_text_options_have_a_length_limit(commands) -> None:
 def test_mentions_are_off_by_default() -> None:
     assert ALLOWED_MENTIONS.everyone is False
     assert ALLOWED_MENTIONS.roles is False
+
+
+# Panel routes anyone may call. Everything else needs a logged-in session.
+PUBLIC_PANEL_ROUTES = {"/api/health"}
+PANEL_ORIGIN = "https://panel.example.ts.net"
+
+
+async def test_panel_routes_need_a_login() -> None:
+    config = BotConfig(panel=PanelConfig(enabled=True, public_url=PANEL_ORIGIN))
+    bot = SimpleNamespace(config=config, db=None, modules=ModuleRegistry(None))
+    app = create_app(bot)  # type: ignore[arg-type]
+    routes = [
+        (route.method, route.resource.canonical)
+        for route in app.router.routes()
+        if route.resource is not None and route.method != "HEAD"
+    ]
+    protected = [
+        (method, path)
+        for method, path in routes
+        if path not in PUBLIC_PANEL_ROUTES and not path.startswith("/auth/")
+    ]
+    assert len(protected) >= 2
+    client = TestClient(TestServer(app), cookie_jar=aiohttp.DummyCookieJar())
+    await client.start_server()
+    try:
+        for method, path in protected:
+            headers = {"Origin": PANEL_ORIGIN, "Content-Type": "application/json"}
+            response = await client.request(method, path, headers=headers, data="{}")
+            assert response.status == 401, f"{method} {path}"
+    finally:
+        await client.close()
 
 
 @pytest.mark.parametrize("name", sorted(SOURCES))

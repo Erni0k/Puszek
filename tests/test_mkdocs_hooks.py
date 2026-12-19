@@ -39,7 +39,7 @@ def test_command_lists_options_and_limits(commands) -> None:
 
 def test_every_module_has_a_page(commands) -> None:
     pages = {path.stem for path in (DOCS / "modules").glob("*.md")} - {"index"}
-    assert pages == set(commands) - {"system"} | {"logging"}
+    assert pages == set(commands) - {"system"} | {"logging", "panel"}
 
 
 def test_settings_table_is_complete() -> None:

@@ -48,6 +48,8 @@ bot/
   core/models.py    core tables
   core/logging.py   logging setup with secret redaction
   cogs/             one package per module, loaded automatically
+  cogs/panel/       web panel backend (aiohttp.web in the bot process): Discord OAuth2 login,
+                    sessions, CSRF, rate limits, JSON API under /api, audit log (record_change)
   db/base.py        SQLAlchemy Base, engine and session factory
   db/migrations/    Alembic environment; all revisions in versions/
   tools/            command-line tools: invite (invite link), bootstrap (log channels, roles),

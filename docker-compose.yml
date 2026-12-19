@@ -21,7 +21,10 @@ services:
     # A leak or a flood must not take the whole host down.
     mem_limit: 512m
     pids_limit: 100
-    # No ports: the bot only makes outbound connections to Discord.
+    # No ports: the bot only makes outbound connections to Discord. For the web panel
+    # (docs/modules/panel.md) set panel.host to 0.0.0.0 and publish it on loopback only:
+    # ports:
+    #   - "127.0.0.1:8080:8080"
 
   backup:
     image: ghcr.io/erni0k/puszek-backup:${PUSZEK_TAG:-latest}
