@@ -14,6 +14,7 @@ from bot.cogs.logging.models import LogEvent
 from bot.config import BotConfig, LoggingConfig
 from bot.core.modlog import LogChannel
 from bot.db.base import Base, create_engine, create_session_factory
+from bot.utils.channels import CHANNEL_OBFUSCATED, HIDDEN_CHANNEL_NAME
 from bot.utils.embeds import ZWSP, make_embed
 
 NOW = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
@@ -505,6 +506,24 @@ async def test_member_update_adds_actor_from_audit_log(db) -> None:
         event = await session.scalar(select(LogEvent))
     assert event.actor_id == 9
     assert event.kind == "member_timeout"
+
+
+async def test_channel_update_skipped_when_channel_was_hidden(db) -> None:
+    cog = make_cog(db)
+    cog.find_audit_entry = AsyncMock(return_value=None)
+    guild = SimpleNamespace(id=GUILD_ID)
+    hidden = make_guild_channel(
+        name=HIDDEN_CHANNEL_NAME,
+        flags=discord.ChannelFlags._from_value(CHANNEL_OBFUSCATED),
+        guild=guild,
+    )
+    real = make_guild_channel(name="board", guild=guild)
+    await cog.on_guild_channel_update(hidden, real)
+    cog.bot.modlog.send.assert_not_awaited()
+    await cog.on_guild_channel_update(real, hidden)  # the bot lost View Channel
+    cog.bot.modlog.send.assert_not_awaited()
+    await cog.on_guild_channel_update(make_guild_channel(guild=guild), real)
+    cog.bot.modlog.send.assert_awaited_once()
 
 
 async def test_find_audit_entry_without_permission(db) -> None:

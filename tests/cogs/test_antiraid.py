@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -19,6 +20,7 @@ from bot.cogs.antiraid.detectors import (
 from bot.config import BotConfig
 from bot.core.errors import CooldownActiveError, UserFacingError
 from bot.core.permissions import staff_checks
+from bot.utils.channels import CHANNEL_OBFUSCATED, HIDDEN_CHANNEL_NAME
 
 NOW = datetime(2026, 12, 7, 3, 0, tzinfo=UTC)
 GUILD_ID = 42
@@ -172,8 +174,9 @@ def role_obj(role_id: int) -> discord.Object:
     return discord.Object(role_id, type=discord.Role)
 
 
-def make_channel(channel_id, name, kind="text", category_id=None, overwrites=None):
+def make_channel(channel_id, name, kind="text", category_id=None, overwrites=None, flags=0):
     return SimpleNamespace(
+        flags=discord.ChannelFlags._from_value(flags),
         id=channel_id,
         name=name,
         type=getattr(discord.ChannelType, kind),
@@ -186,6 +189,13 @@ def make_channel(channel_id, name, kind="text", category_id=None, overwrites=Non
         user_limit=None,
         overwrites=overwrites or {},
     )
+
+
+def hide(channel: SimpleNamespace) -> None:
+    """What Discord sends once the bot loses View Channel on ``channel``."""
+    channel.name = HIDDEN_CHANNEL_NAME
+    channel.flags = discord.ChannelFlags._from_value(CHANNEL_OBFUSCATED)
+    channel.overwrites = {role_obj(GUILD_ID): discord.PermissionOverwrite(view_channel=False)}
 
 
 def deny_send() -> discord.PermissionOverwrite:
@@ -229,6 +239,86 @@ def test_snapshot_round_trip(tmp_path) -> None:
     path = bk.save_backup(snapshot, tmp_path)
     assert path.name == "backup-20261207-030000.json"
     assert bk.load_backup(tmp_path, path.name) == snapshot
+
+
+def test_snapshot_skips_hidden_channels(tmp_path) -> None:
+    guild = make_guild()
+    hide(guild.channels[1])
+    snapshot = bk.snapshot_guild(guild, NOW)  # type: ignore[arg-type]
+    assert [c.id for c in snapshot.channels] == [10, 12]
+    assert snapshot.hidden_channels == [11]
+    assert snapshot.version == 2
+    path = bk.save_backup(snapshot, tmp_path)
+    assert bk.load_backup(tmp_path, path.name).hidden_channels == [11]
+
+
+def test_version_1_backup_still_loads(tmp_path) -> None:
+    guild = make_guild()
+    hide(guild.channels[1])
+    data = bk.snapshot_guild(guild, NOW).model_dump(mode="json")  # type: ignore[arg-type]
+    # Version 1 had no hidden_channels and saved hidden channels like real ones.
+    del data["hidden_channels"]
+    data["version"] = 1
+    data["channels"].insert(
+        1, {"id": 11, "name": HIDDEN_CHANNEL_NAME, "type": "text", "category_id": 10}
+    )
+    name = "backup-20261207-030000.json"
+    (tmp_path / name).write_text(json.dumps(data), encoding="utf-8")
+
+    backup = bk.load_backup(tmp_path, name)
+    assert backup.version == 1 and backup.hidden_channels == []
+    assert backup.hidden_channel_ids() == {11}
+
+    # The bot sees the channel again: the placeholder must not rename it or reset its
+    # permissions.
+    guild = make_guild()
+    plan = bk.plan_restore(backup, bk.snapshot_guild(guild, NOW))  # type: ignore[arg-type]
+    assert plan.empty
+    assert plan.skipped == ["channel 11 (hidden from the bot)"]
+    assert plan.extra_channels == []
+
+    # Gone now: not recreated under the placeholder name.
+    guild.channels = [c for c in guild.channels if c.id != 11]
+    plan = bk.plan_restore(backup, bk.snapshot_guild(guild, NOW))  # type: ignore[arg-type]
+    assert plan.recreate_channels == []
+
+
+def test_channel_named_like_the_placeholder_is_restored() -> None:
+    guild = make_guild()
+    guild.channels[1].name = HIDDEN_CHANNEL_NAME
+    backup = bk.snapshot_guild(guild, NOW)  # type: ignore[arg-type]
+    assert backup.hidden_channel_ids() == set()
+    guild.channels = [c for c in guild.channels if c.id != 11]
+    plan = bk.plan_restore(backup, bk.snapshot_guild(guild, NOW))  # type: ignore[arg-type]
+    assert [c.id for c in plan.recreate_channels] == [11]
+    assert plan.skipped == []
+
+
+def test_plan_restore_skips_channel_hidden_now() -> None:
+    guild = make_guild()
+    backup = bk.snapshot_guild(guild, NOW)  # type: ignore[arg-type]
+    hide(guild.channels[1])
+    plan = bk.plan_restore(backup, bk.snapshot_guild(guild, NOW))  # type: ignore[arg-type]
+    # Missing from the current snapshot, but not deleted: no duplicate, no edit.
+    assert plan.recreate_channels == [] and plan.update_channels == []
+    assert plan.empty
+    assert plan.skipped == ["channel 11 (hidden from the bot)"]
+
+
+def test_plan_restore_skips_channel_hidden_in_backup() -> None:
+    guild = make_guild()
+    hide(guild.channels[1])
+    backup = bk.snapshot_guild(guild, NOW)  # type: ignore[arg-type]
+    visible = make_guild()
+    visible.channels[1].name = "renamed"
+    plan = bk.plan_restore(backup, bk.snapshot_guild(visible, NOW))  # type: ignore[arg-type]
+    assert plan.empty
+    assert plan.extra_channels == []  # it existed at backup time
+    assert plan.skipped == ["channel 11 (hidden from the bot)"]
+    # Deleted since: nothing to recreate it from.
+    visible.channels = [c for c in visible.channels if c.id != 11]
+    plan = bk.plan_restore(backup, bk.snapshot_guild(visible, NOW))  # type: ignore[arg-type]
+    assert plan.recreate_channels == [] and plan.empty
 
 
 def test_list_and_prune(tmp_path) -> None:
@@ -488,7 +578,7 @@ async def test_restore_is_owner_only(setup) -> None:
 
 async def test_take_backup_and_plan(setup, tmp_path) -> None:
     guild = make_guild()
-    name = await setup.cog.take_backup(guild)
+    name = bk.backup_name((await setup.cog.take_backup(guild)).created_at)
     assert (tmp_path / name).is_file()
     plan = await setup.cog.load_plan(guild, name)
     assert plan.empty
@@ -507,3 +597,42 @@ async def test_manual_backups_are_rate_limited() -> None:
     assert await cooldown(interaction) and await cooldown(interaction)
     with pytest.raises(CooldownActiveError):
         await cooldown(interaction)
+
+
+def active_bot(setup, guild) -> None:
+    setup.bot.get_guild = lambda guild_id: guild if guild_id == GUILD_ID else None
+    guild.id = GUILD_ID
+
+
+async def test_daily_backup_reports_hidden_channels(setup, tmp_path) -> None:
+    guild = make_guild()
+    hide(guild.channels[1])
+    hide(guild.channels[2])
+    active_bot(setup, guild)
+    await setup.cog.backup_task.coro(setup.cog)
+    assert len(bk.list_backups(tmp_path)) == 1
+    sent = setup.channel.send.await_args.kwargs
+    embed = sent["embed"]
+    assert embed.title == "Backup skipped hidden channels"
+    assert "2 channels" in str(embed.fields[0].value)
+    assert str(embed.fields[1].value) == "11, 12"
+    assert sent["content"] is None  # daily, so no ping
+    assert sent["allowed_mentions"].roles == []
+
+
+async def test_daily_backup_without_hidden_channels_is_silent(setup, tmp_path) -> None:
+    guild = make_guild()
+    active_bot(setup, guild)
+    await setup.cog.backup_task.coro(setup.cog)
+    assert len(bk.list_backups(tmp_path)) == 1
+    setup.channel.send.assert_not_awaited()
+
+
+async def test_manual_backup_mentions_hidden_channels(setup) -> None:
+    guild = make_guild()
+    hide(guild.channels[1])
+    interaction = SimpleNamespace(guild=guild, response=SimpleNamespace(send_message=AsyncMock()))
+    await antiraid_cog.Antiraid.backup_create.callback(setup.cog, interaction)
+    embed = interaction.response.send_message.await_args.kwargs["embed"]
+    assert "`backup-20261207-030000.json`" in embed.description
+    assert "1 channels the bot cannot see were skipped" in embed.description

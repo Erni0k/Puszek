@@ -103,6 +103,7 @@ These were left as they are. Check them again when the setup changes.
 | Roles that only open channels can be put on role panels. | The bot cannot know which channels are sensitive. Check the role's channels before `/roles panel add`. |
 | New accounts are not quarantined when `roles.newcomer` is not set. | Set the role before launch. |
 | `message_log` copies messages from every channel the bot can see. | Add board channels to `logging.ignored_channels`. |
+| The bot can see the board's channels, so they are in the structure backups. | Their messages are kept out of the logs with `logging.ignored_channels`, but whoever takes over the bot token can read them. Rotate the token at once if it leaks (see [DEPLOYMENT.md](DEPLOYMENT.md#9-token-leak-rotating-the-token)). Without View Channel the backup skips these channels and a restore cannot bring them back. |
 | Moderators can read cases and notes about themselves. | They cannot change them. |
 | Ticket threads, channels and transcript files from before the removal stay on Discord without the protection that tickets had. | Delete them by hand, see [DEPLOYMENT.md](DEPLOYMENT.md#updating-from-a-version-with-tickets). Older backups keep transcripts for up to `BACKUP_KEEP_DAYS` (30) days. |
 | Deletions of uncached messages are not logged. | Discord does not send their content. |

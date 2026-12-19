@@ -23,7 +23,9 @@ Mention Everyone permission.
 - **Backups.** Every day at `antiraid.backup_hour_utc` (03:00 UTC) the bot saves channels,
   categories, roles and permission overwrites to `antiraid.backup_dir`
   (`data/backups/backup-YYYYMMDD-HHMMSS.json`) and keeps the newest `backup_keep` (14).
-  Members' roles and messages are not part of a backup.
+  Members' roles and messages are not part of a backup. Channels the bot cannot see are
+  left out: Discord gives the bot only a placeholder for them. The daily backup posts
+  how many it skipped and their IDs to the alert channel, without a ping.
 
 | Command | Level | What it does |
 | --- | --- | --- |
@@ -36,7 +38,18 @@ permission overwrites, and sets changed names, permissions, topics and categorie
 Roles and channels created after the backup are left
 alone, and channel order is not restored. The bot can only grant permissions it has
 itself and edit roles below its own, so Administrator and anything above Puszek's role
-are left out and listed in the result.
+are left out and listed in the result. Channels the bot could not see at backup time, or
+cannot see now, are listed under **Cannot be restored** and not touched.
+
+**Board channels.** For them to be backed up, the bot has to see them:
+
+1. In each board channel or its category, *Edit Channel, Permissions*: add the **Puszek**
+   role and allow **View Channel** only.
+2. Add the channel or category IDs to `logging.ignored_channels` in `config.yaml` and
+   restart the bot, so their messages do not go to `message_log`.
+
+Older backup files may list hidden channels under the name `___hidden___`. A restore
+skips those too.
 
 **Tuning.**
 

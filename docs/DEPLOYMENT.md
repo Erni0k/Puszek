@@ -130,6 +130,13 @@ After inviting:
 2. Do not add permissions to the Puszek role by hand later. If a module needs more, the
    list in the code has them. Invite the bot again with a new link, which only updates the
    role's permissions.
+3. Let the bot see the board's channels, or they are left out of the
+   [structure backups](modules/antiraid.md) and cannot be restored. In each board channel
+   (or its category), *Edit Channel, Permissions*: add the **Puszek** role and allow
+   **View Channel** only. Then add the channel or category IDs to
+   `logging.ignored_channels` in `config.yaml`, so their messages are not copied to
+   `message_log`. The daily backup lists the IDs of channels the bot cannot see in
+   `channels.alerts`.
 
 The bot leaves any server whose ID is not `GUILD_ID`.
 

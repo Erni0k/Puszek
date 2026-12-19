@@ -141,16 +141,22 @@ class Antiraid(commands.Cog):
         return channel if channel.guild.id == self.bot.home_guild_id else None
 
     async def alert(
-        self, title: str, fields: list[Field], colour: discord.Colour = Colour.ERROR
+        self,
+        title: str,
+        fields: list[Field],
+        colour: discord.Colour = Colour.ERROR,
+        *,
+        ping: bool = True,
     ) -> None:
-        """Post an alert for the board. Pings ``roles.board`` when ``ping_board`` is on:
-        the only messages that override the global no-role-ping rule."""
+        """Post an alert for the board. Pings ``roles.board`` when ``ping`` and
+        ``ping_board`` are on: the only messages that override the global no-role-ping
+        rule."""
         channel = self.alert_channel()
         if channel is None:
             log.warning("Security alert not posted (no alert channel): %s", title)
             return
         embed = make_embed(title, colour=colour, fields=fields)
-        board = self.bot.config.roles.board if self.options.ping_board else []
+        board = self.bot.config.roles.board if ping and self.options.ping_board else []
         content = " ".join(f"<@&{role_id}>" for role_id in board) or None
         mentions = discord.AllowedMentions(
             everyone=False, users=False, roles=[discord.Object(r) for r in board]
@@ -280,13 +286,34 @@ class Antiraid(commands.Cog):
 
     # --- backups -------------------------------------------------------------------------
 
-    async def take_backup(self, guild: discord.Guild) -> str:
+    async def take_backup(self, guild: discord.Guild) -> bk.Backup:
         snapshot = bk.snapshot_guild(guild, self.now())
         directory = self.options.backup_dir
         path = await asyncio.to_thread(bk.save_backup, snapshot, directory)
         await asyncio.to_thread(bk.prune_backups, directory, self.options.backup_keep)
         log.info("Saved server backup %s", path.name)
-        return path.name
+        return snapshot
+
+    async def report_hidden_channels(self, snapshot: bk.Backup) -> None:
+        """Tell the board which channels the backup left out, so it can let the bot see
+        them. Repeated every day, so it does not ping."""
+        hidden = snapshot.hidden_channels
+        if not hidden:
+            return
+        await self.alert(
+            "Backup skipped hidden channels",
+            [
+                ("Skipped", Trusted(f"{len(hidden)} channels the bot cannot see"), True),
+                ("Channel IDs", Trusted(truncate(", ".join(map(str, hidden)), 1000)), False),
+                (
+                    "Fix",
+                    "Give the bot's role View Channel on these channels to back them up.",
+                    False,
+                ),
+            ],
+            colour=Colour.WARNING,
+            ping=False,
+        )
 
     @tasks.loop(time=dt.time(hour=3, tzinfo=dt.UTC))
     async def backup_task(self) -> None:
@@ -294,9 +321,11 @@ class Antiraid(commands.Cog):
         if not self.active(guild):
             return
         try:
-            await self.take_backup(guild)
+            snapshot = await self.take_backup(guild)
         except Exception as exc:
             await report_error(self.bot, exc, "antiraid backup task")
+            return
+        await self.report_hidden_channels(snapshot)
 
     @backup_task.before_loop
     async def before_backup(self) -> None:
@@ -316,9 +345,12 @@ class Antiraid(commands.Cog):
     async def backup_create(self, interaction: discord.Interaction) -> None:
         if interaction.guild is None:
             raise UserFacingError("This can only be used on the server.")
-        name = await self.take_backup(interaction.guild)
+        snapshot = await self.take_backup(interaction.guild)
+        body = f"`{bk.backup_name(snapshot.created_at)}`"
+        if snapshot.hidden_channels:
+            body += f"\n{len(snapshot.hidden_channels)} channels the bot cannot see were skipped."
         await interaction.response.send_message(
-            embed=success_embed("Backup saved", f"`{name}`"), ephemeral=True
+            embed=success_embed("Backup saved", Trusted(body)), ephemeral=True
         )
 
     @backup_group.command(name="list", description="List saved backups")

@@ -19,7 +19,7 @@ from bot.cogs.logging import formatting as fmt
 from bot.cogs.logging.formatting import LogEntry
 from bot.cogs.logging.models import LogEvent
 from bot.core.errors import report_error
-from bot.utils.channels import in_channels
+from bot.utils.channels import in_channels, is_obfuscated
 
 if TYPE_CHECKING:
     from bot.core.bot import PuszekBot
@@ -257,7 +257,9 @@ class Logging(commands.Cog):
     async def on_guild_channel_update(
         self, before: discord.abc.GuildChannel, after: discord.abc.GuildChannel
     ) -> None:
-        if not self.active(after.guild):
+        # A channel the bot cannot see (before or after) has a fake name and permissions:
+        # no real change.
+        if not self.active(after.guild) or is_obfuscated(before) or is_obfuscated(after):
             return
         result = fmt.channel_update_entry(before, after)
         if result is not None:
