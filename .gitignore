@@ -36,3 +36,7 @@ backup.env
 
 # Documentation site
 site/
+
+# Web panel
+panel/node_modules/
+panel/dist/

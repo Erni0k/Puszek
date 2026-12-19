@@ -60,6 +60,8 @@ bot/
                     coalesce.py: merging bursts of message refreshes;
                     channels.py: matching channels against configured IDs)
 tests/              pytest; cog tests in tests/cogs/, saved responses in tests/fixtures/
+panel/              web panel frontend (Vite, React, TypeScript); src/routes.ts lists the pages,
+                    src/api/client.ts is the only module that calls the bot
 backup/             backup container (SQLite copy, age encryption, rclone upload)
 docs/               documentation site (MkDocs, mkdocs.yml), one page per module in modules/
 tools/              mkdocs_hooks.py: generates the command and setting lists from the code
@@ -79,6 +81,12 @@ uv run bandit -c pyproject.toml -r bot
 uv run alembic upgrade heads    # apply migrations
 uv run --group docs python -m mkdocs build --strict  # build the documentation site
 uv run python -m bot.main       # run the bot
+
+cd panel                        # web panel frontend
+npm ci
+npm run lint && npm run typecheck && npm run test
+npm run build                   # writes panel/dist, served by the bot
+npm run dev                     # dev server, proxies /api and /auth to localhost:8080
 ```
 
 ## Adding a cog

@@ -18,3 +18,5 @@ backup.env
 *.age
 *.key
 backup
+panel/node_modules
+panel/dist
