@@ -2,7 +2,8 @@
 
 Snapshots are plain pydantic models saved as JSON. Restoring never deletes anything:
 missing roles and channels are recreated and changed ones are set back; roles and
-channels created after the backup are left alone.
+channels created after the backup are left alone. Channels Discord hides from the bot
+are saved by ID only and never restored.
 """
 
 from __future__ import annotations
@@ -17,7 +18,10 @@ from typing import Any, Literal
 import discord
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-BACKUP_VERSION = 1
+from bot.utils.channels import HIDDEN_CHANNEL_NAME, is_obfuscated
+
+# 2: channels hidden from the bot are left out and listed in ``hidden_channels``.
+BACKUP_VERSION = 2
 BACKUP_NAME_RE = re.compile(r"^backup-\d{8}-\d{6}\.json$")
 MAX_BACKUP_BYTES = 10_000_000
 
@@ -68,6 +72,13 @@ class Backup(_Model):
     created_at: datetime
     roles: list[RoleData] = Field(default_factory=list)
     channels: list[ChannelData] = Field(default_factory=list)
+    hidden_channels: list[int] = Field(default_factory=list)
+
+    def hidden_channel_ids(self) -> set[int]:
+        """Channels hidden from the bot. Version 1 files saved them as real channels
+        under the placeholder name."""
+        legacy = {c.id for c in self.channels if c.name == HIDDEN_CHANNEL_NAME}
+        return set(self.hidden_channels) | legacy
 
     def role(self, role_id: int) -> RoleData | None:
         return next((r for r in self.roles if r.id == role_id), None)
@@ -121,9 +132,15 @@ def snapshot_guild(guild: discord.Guild, now: datetime) -> Backup:
             overwrites=[overwrite_data(t, o) for t, o in channel.overwrites.items()],
         )
         for channel in guild.channels
+        if not is_obfuscated(channel)
     ]
     return Backup(
-        guild_id=guild.id, guild_name=guild.name, created_at=now, roles=roles, channels=channels
+        guild_id=guild.id,
+        guild_name=guild.name,
+        created_at=now,
+        roles=roles,
+        channels=channels,
+        hidden_channels=[c.id for c in guild.channels if is_obfuscated(c)],
     )
 
 
@@ -194,7 +211,8 @@ class RestorePlan:
     # Roles and channels created after the backup: left alone.
     extra_roles: list[int] = field(default_factory=list)
     extra_channels: list[int] = field(default_factory=list)
-    # Entries that cannot be restored (managed roles, unsupported channel types).
+    # Entries that cannot be restored (managed roles, unsupported channel types,
+    # channels hidden from the bot).
     skipped: list[str] = field(default_factory=list)
 
     @property
@@ -233,9 +251,21 @@ def plan_restore(backup: Backup, current: Backup) -> RestorePlan:
         if fields:
             plan.update_roles.append((role, fields))
 
+    # A channel hidden from the bot now is missing from ``current`` but not deleted, and
+    # one hidden in the backup has no real data: touching either would break it.
+    backup_hidden = backup.hidden_channel_ids()
+    hidden = backup_hidden | current.hidden_channel_ids()
+    backup_channels = backup_hidden | {c.id for c in backup.channels}
+    plan.skipped += [
+        f"channel {channel_id} (hidden from the bot)"
+        for channel_id in sorted(hidden & backup_channels)
+    ]
+
     # Categories first, so channels can be put back into recreated categories.
     ordered = sorted(backup.channels, key=lambda c: (c.type != "category", c.position))
     for channel in ordered:
+        if channel.id in hidden:
+            continue
         now = current.channel(channel.id)
         if now is None:
             if channel.type in SUPPORTED_KINDS:
@@ -250,7 +280,6 @@ def plan_restore(backup: Backup, current: Backup) -> RestorePlan:
             plan.update_channels.append((channel, fields))
 
     backup_roles = {r.id for r in backup.roles}
-    backup_channels = {c.id for c in backup.channels}
     plan.extra_roles = [r.id for r in current.roles if r.id not in backup_roles]
     plan.extra_channels = [c.id for c in current.channels if c.id not in backup_channels]
     return plan
