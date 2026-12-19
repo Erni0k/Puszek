@@ -77,8 +77,9 @@ class Backup(_Model):
     def hidden_channel_ids(self) -> set[int]:
         """Channels hidden from the bot. Version 1 files saved them as real channels
         under the placeholder name."""
-        legacy = {c.id for c in self.channels if c.name == HIDDEN_CHANNEL_NAME}
-        return set(self.hidden_channels) | legacy
+        if self.version >= 2:
+            return set(self.hidden_channels)
+        return {c.id for c in self.channels if c.name == HIDDEN_CHANNEL_NAME}
 
     def role(self, role_id: int) -> RoleData | None:
         return next((r for r in self.roles if r.id == role_id), None)

@@ -283,6 +283,17 @@ def test_version_1_backup_still_loads(tmp_path) -> None:
     assert plan.recreate_channels == []
 
 
+def test_channel_named_like_the_placeholder_is_restored() -> None:
+    guild = make_guild()
+    guild.channels[1].name = HIDDEN_CHANNEL_NAME
+    backup = bk.snapshot_guild(guild, NOW)  # type: ignore[arg-type]
+    assert backup.hidden_channel_ids() == set()
+    guild.channels = [c for c in guild.channels if c.id != 11]
+    plan = bk.plan_restore(backup, bk.snapshot_guild(guild, NOW))  # type: ignore[arg-type]
+    assert [c.id for c in plan.recreate_channels] == [11]
+    assert plan.skipped == []
+
+
 def test_plan_restore_skips_channel_hidden_now() -> None:
     guild = make_guild()
     backup = bk.snapshot_guild(guild, NOW)  # type: ignore[arg-type]

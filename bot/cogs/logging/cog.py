@@ -257,8 +257,9 @@ class Logging(commands.Cog):
     async def on_guild_channel_update(
         self, before: discord.abc.GuildChannel, after: discord.abc.GuildChannel
     ) -> None:
-        # A channel the bot could not see has a fake name and permissions: no real change.
-        if not self.active(after.guild) or is_obfuscated(before):
+        # A channel the bot cannot see (before or after) has a fake name and permissions:
+        # no real change.
+        if not self.active(after.guild) or is_obfuscated(before) or is_obfuscated(after):
             return
         result = fmt.channel_update_entry(before, after)
         if result is not None:

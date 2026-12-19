@@ -520,6 +520,8 @@ async def test_channel_update_skipped_when_channel_was_hidden(db) -> None:
     real = make_guild_channel(name="board", guild=guild)
     await cog.on_guild_channel_update(hidden, real)
     cog.bot.modlog.send.assert_not_awaited()
+    await cog.on_guild_channel_update(real, hidden)  # the bot lost View Channel
+    cog.bot.modlog.send.assert_not_awaited()
     await cog.on_guild_channel_update(make_guild_channel(guild=guild), real)
     cog.bot.modlog.send.assert_awaited_once()
 
