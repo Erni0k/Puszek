@@ -3,7 +3,7 @@
 The bot can serve a web panel for the board and the moderators. The panel is off by default.
 With `panel.enabled: false` the bot does not listen on any port.
 
-This page covers the server side: login, sessions and the API. The frontend is a separate
+This page covers login, sessions, the API and the frontend. The frontend is a separate
 React app in `panel/`. The bot serves its build from `panel.static_dir`.
 
 ## Who can log in
@@ -132,3 +132,55 @@ Tailscale's documentation does not say which header Funnel uses for the client a
 default is `X-Forwarded-For`. Before you turn `trusted_proxy` on, check what reaches the bot.
 Turn it on only when nothing but the proxy can reach the port, because anyone who can connect
 directly can set the header.
+
+## Frontend
+
+The frontend in `panel/` is a React app written in TypeScript and built with Vite. It has
+these pages:
+
+- **Login.** A button that opens `/auth/login`.
+- **Status.** The data from `/api/status`: version, uptime, latency, member count and the
+  state of each module.
+- **No access.** Shown when the API answers 403.
+
+The menu shows only the pages the user's level allows. Each page and its level are listed in
+`panel/src/routes.ts`. All requests go through `panel/src/api/client.ts`. On 401 it opens the
+login page. A 403 from `/api/me` opens the no-access page. After a 403 from any other route,
+for example a missing level or an old CSRF token, the client asks `/api/me` again: that loads
+a fresh token or opens the right page. Errors show the message and the `error_id`.
+The panel shows names and other Discord data as text only. ESLint rejects
+`dangerouslySetInnerHTML` and `innerHTML`.
+
+The Docker image builds the frontend and puts it in `/app/panel/dist`, which is where the
+default `static_dir` points. Without Docker, build it on the host:
+
+```sh
+cd panel
+npm ci
+npm run build
+```
+
+The bot checks for `static_dir` at start, so restart it after the first build.
+
+### Local development
+
+`npm run dev` starts the Vite dev server on port 5173. It forwards `/api` and `/auth` to the
+bot on `http://localhost:8080` and reloads the page when a file changes.
+
+Discord sends the login back to `public_url`, which must be an `https://` address. For a
+local login:
+
+1. Make a certificate for `localhost`, for example with `mkcert localhost`.
+2. Set `panel.public_url: "https://localhost:5173"` in the bot's `config.yaml` and add
+   `https://localhost:5173/auth/callback` under **Redirects** in the Developer Portal.
+3. Start the bot, then start the dev server with the certificate:
+
+   ```sh
+   cd panel
+   PANEL_DEV_CERT=localhost.pem PANEL_DEV_KEY=localhost-key.pem npm run dev
+   ```
+
+4. Open `https://localhost:5173`.
+
+Before a commit, run `npm run lint`, `npm run typecheck`, `npm run test` and
+`npm run build`. CI runs the same commands and `npm audit --audit-level=high`.

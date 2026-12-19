@@ -452,8 +452,10 @@ GitHub's runners.
 
 The workflow uses only the built-in `GITHUB_TOKEN`, so there are no other secrets to set.
 The images contain no secrets. The bot's Dockerfile copies only `pyproject.toml`,
-`uv.lock`, `alembic.ini` and `bot/`, and `.dockerignore` keeps `.env`, `config.yaml`,
-`backup.env` and `data/` out of the build context. Secrets reach the containers only at
+`uv.lock`, `alembic.ini`, `bot/` and the built web panel from `panel/`, and `.dockerignore`
+keeps `.env`, `config.yaml`, `backup.env` and `data/` out of the build context. A separate
+stage builds the panel with Node. The final image has no Node and holds only the built files
+in `/app/panel/dist`. Secrets reach the containers only at
 runtime, from `.env` and `backup.env` on the host.
 
 New packages on GHCR may start as private. To pull without logging in, make them public

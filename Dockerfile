@@ -1,5 +1,14 @@
 # syntax=docker/dockerfile:1
 
+# Web panel frontend. Node is only needed to build it; the runtime image serves the files.
+# The build output is the same on every platform, so it runs once, natively.
+FROM --platform=$BUILDPLATFORM node:24.13.1-slim AS panel
+WORKDIR /panel
+COPY panel/package.json panel/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY panel/ ./
+RUN npm run build
+
 FROM python:3.12-slim AS builder
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -24,6 +33,8 @@ WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY alembic.ini ./
 COPY bot ./bot
+# panel.static_dir defaults to panel/dist, relative to WORKDIR /app
+COPY --from=panel /panel/dist ./panel/dist
 RUN mkdir -p /app/data && chown puszek:puszek /app/data
 USER puszek
 CMD ["sh", "-c", "python -m bot.tools.check_config && python -m alembic upgrade heads && exec python -m bot.main"]

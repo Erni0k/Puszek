@@ -30,6 +30,31 @@ jobs:
           uv export --frozen --no-dev --no-hashes --no-emit-project --format requirements-txt > requirements-audit.txt
           uv run pip-audit -r requirements-audit.txt --disable-pip --no-deps
 
+  panel:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: panel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: panel/.nvmrc
+          cache: npm
+          cache-dependency-path: panel/package-lock.json
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+      - name: ESLint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Vitest
+        run: npm run test
+      - name: Build
+        run: npm run build
+      - name: npm audit
+        run: npm audit --audit-level=high
+
   gitleaks:
     runs-on: ubuntu-latest
     env:
