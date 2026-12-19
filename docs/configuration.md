@@ -13,6 +13,8 @@ Two files, both ignored by git:
   | `CONFIG_PATH` | no | `config.yaml` |
   | `NVD_API_KEY` | no | empty (`/cve` limited to 5 NVD requests per 30 s) |
   | `HEARTBEAT_URL` | no | empty (no uptime pings; see [DEPLOYMENT.md](DEPLOYMENT.md#6-uptime-alerts)) |
+  | `PANEL_CLIENT_SECRET` | with `panel.enabled` | empty (no web panel; see [Web panel](modules/panel.md)) |
+  | `PUSZEK_TAG` | no | empty (the web panel shows the package version) |
 
 - `config.yaml` holds channel IDs (including log channels), board and moderator roles,
   thresholds, cooldowns, the time zone and the outgoing HTTP domain allowlist. Copy from
@@ -23,8 +25,12 @@ Two files, both ignored by git:
 
   Outgoing HTTP is limited to `http.allowed_domains`. The default list has
   `raw.githubusercontent.com` for the automod phishing domain list, `www.cisa.gov` for
-  the KEV catalog, `services.nvd.nist.gov` for `/cve` and the hosts of the default RSS
-  feeds.
+  the KEV catalog, `services.nvd.nist.gov` for `/cve`, `discord.com` for the web panel login
+  and the hosts of the default RSS feeds.
+
+  `panel` configures the [web panel](modules/panel.md): `enabled` (default `false`), `host`,
+  `port` (8080), `public_url`, `session_hours` (8), `static_dir` (`panel/dist`),
+  `trusted_proxy` and `client_ip_header`. They can be changed only in this file.
 
 ## Settings for `/config set`
 

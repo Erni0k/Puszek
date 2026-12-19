@@ -109,6 +109,8 @@ These were left as they are. Check them again when the setup changes.
 | Deletions of uncached messages are not logged. | Discord does not send their content. |
 | GitHub Actions are pinned to tags and base images have no digests. | Pin them to commit hashes and digests if the repository gets more maintainers. |
 | Published images get system updates only when a new image is built. | Rebuild at least once a month. |
+| With the web panel on, anyone on the internet can reach the login page through Tailscale Funnel. | Only Discord login with a staff role opens the API. Keep `panel.enabled: false` when nobody uses the panel. |
+| Behind Funnel without `panel.trusted_proxy`, all visitors share one login rate limit. | Turn on `trusted_proxy` once you have checked the header Funnel sends, see [Web panel](modules/panel.md#4-client-address-behind-the-proxy). |
 
 ## Internal pentest checklist
 
@@ -199,3 +201,14 @@ Add a harmless test domain to `automod.blocked_domains`.
 - [ ] The Puszek role has no Administrator permission.
 - [ ] Invite the test bot to a second server. It leaves at once.
 - [ ] Restore a backup by following [DEPLOYMENT.md](DEPLOYMENT.md).
+
+### Web panel
+
+- [ ] As member, log in to the panel. Discord asks only for `identify`, and the bot answers 403.
+- [ ] As moderator, log in, then remove the moderator role. The next request answers 403, and
+      the session is gone.
+- [ ] Open the callback URL a second time, and in another browser. Both are refused.
+- [ ] Send `POST /auth/logout` without `X-CSRF-Token`, with another `Origin` and as form data.
+      All are refused.
+- [ ] Search the bot's log for the client secret, `code=` and the session cookie.
+- [ ] With `panel.enabled: false`, nothing answers on `panel.port`.

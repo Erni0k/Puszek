@@ -7,6 +7,7 @@ from a YAML file, validated with pydantic models.
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from pathlib import Path
 from typing import Any, Literal
@@ -51,6 +52,10 @@ class Settings(BaseSettings):
     # Pinged every minute while the bot is connected to Discord (Healthchecks.io, Uptime
     # Kuma push monitor or similar); the service alerts when the pings stop.
     heartbeat_url: SecretStr | None = None
+    # Client secret of the bot's OAuth2 application, for logging in to the web panel.
+    panel_client_secret: SecretStr | None = None
+    # Image tag from docker compose, shown as the version in the web panel.
+    puszek_tag: str | None = None
 
     @field_validator("discord_token")
     @classmethod
@@ -59,7 +64,7 @@ class Settings(BaseSettings):
             raise ValueError("must not be empty")
         return value
 
-    @field_validator("nvd_api_key")
+    @field_validator("nvd_api_key", "panel_client_secret")
     @classmethod
     def _blank_key_is_none(cls, value: SecretStr | None) -> SecretStr | None:
         if value is None or not value.get_secret_value().strip():
@@ -86,7 +91,7 @@ class Settings(BaseSettings):
 
     def secret_values(self) -> list[str]:
         """Values that must never appear in logs or messages."""
-        optional = (self.nvd_api_key, self.heartbeat_url)
+        optional = (self.nvd_api_key, self.heartbeat_url, self.panel_client_secret)
         return [self.discord_token.get_secret_value()] + [
             secret.get_secret_value() for secret in optional if secret is not None
         ]
@@ -189,6 +194,7 @@ DEFAULT_ALLOWED_DOMAINS = (
     "raw.githubusercontent.com",  # automod phishing domain list
     "www.cisa.gov",  # CISA KEV catalog
     "services.nvd.nist.gov",  # /cve lookups
+    "discord.com",  # web panel login (OAuth2)
     # Default RSS feeds (FeedsConfig.rss)
     "sekurak.pl",
     "feeds.feedburner.com",
@@ -531,6 +537,57 @@ class FeedsConfig(_Strict):
         return None if value is None else _check_https_url(value)
 
 
+class PanelConfig(_Strict):
+    """Web panel served by the bot. See docs/modules/panel.md."""
+
+    enabled: bool = False
+    # 0.0.0.0 only inside a container whose port is published on 127.0.0.1
+    host: str = "127.0.0.1"
+    port: int = Field(default=8080, ge=1, le=65535)
+    # Address the panel is reached at, e.g. https://puszek.example.ts.net
+    public_url: str | None = None
+    session_hours: int = Field(default=8, ge=1, le=168)
+    # Built frontend (panel/dist); not served when the directory does not exist
+    static_dir: Path = Path("panel/dist")
+    # Take the client address from client_ip_header (only behind a proxy that sets it)
+    trusted_proxy: bool = False
+    client_ip_header: str = Field(default="X-Forwarded-For", pattern=r"^[A-Za-z0-9-]{1,64}$")
+
+    @field_validator("host")
+    @classmethod
+    def _valid_host(cls, value: str) -> str:
+        try:
+            ipaddress.ip_address(value)
+        except ValueError:
+            raise ValueError("must be an IP address") from None
+        return value
+
+    @field_validator("public_url")
+    @classmethod
+    def _valid_public_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip().rstrip("/")
+        parts = urlsplit(value)
+        if (
+            parts.scheme != "https"
+            or not parts.hostname
+            or parts.path
+            or parts.query
+            or parts.fragment
+            or parts.username is not None
+            or parts.password is not None
+        ):
+            raise ValueError("must be an https:// address without a path, e.g. https://host")
+        return value
+
+    @model_validator(mode="after")
+    def _public_url_when_enabled(self) -> PanelConfig:
+        if self.enabled and self.public_url is None:
+            raise ValueError("public_url is required when the panel is enabled")
+        return self
+
+
 class BotConfig(_Strict):
     """Server layout loaded from ``config.yaml``."""
 
@@ -546,6 +603,7 @@ class BotConfig(_Strict):
     automod: AutomodConfig = Field(default_factory=AutomodConfig)
     antiraid: AntiraidConfig = Field(default_factory=AntiraidConfig)
     feeds: FeedsConfig = Field(default_factory=FeedsConfig)
+    panel: PanelConfig = Field(default_factory=PanelConfig)
     # IANA time zone for dates typed in commands (events, scheduled announcements)
     timezone: str = "Europe/Warsaw"
 

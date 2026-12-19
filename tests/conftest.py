@@ -10,6 +10,8 @@ ENV_VARS = (
     "CONFIG_PATH",
     "NVD_API_KEY",
     "HEARTBEAT_URL",
+    "PANEL_CLIENT_SECRET",
+    "PUSZEK_TAG",
 )
 
 

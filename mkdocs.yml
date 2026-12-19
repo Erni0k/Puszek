@@ -76,6 +76,7 @@ nav:
       - Announcements and polls: modules/announcements.md
       - Feeds: modules/feeds.md
       - Admin and system: modules/admin.md
+      - Web panel: modules/panel.md
   - Configuration:
       - Settings: configuration.md
       - Permissions: permissions.md
