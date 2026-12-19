@@ -99,11 +99,15 @@ class FakeBot:
         self.started_at = datetime.now(UTC) - timedelta(hours=2)
         self.version = "0.1.0"
         self.cogs: dict[str, object] = {}
+        self.ready = True
         self.guild = FakeGuild()
         self.guild.add(ADMIN_ID, BOARD_ROLE)
         self.guild.add(MOD_ID, MOD_ROLE)
         self.guild.add(MEMBER_ID)
         self.answer_discord(MOD_ID)
+
+    def is_ready(self) -> bool:
+        return self.ready
 
     def get_guild(self, guild_id: int) -> FakeGuild | None:
         return self.guild if guild_id == GUILD_ID else None
@@ -430,6 +434,33 @@ async def test_bot_not_connected_yet(client, bot) -> None:
     bot.guild = None
     response = await client.get("/api/me", headers=cookie(SESSION_COOKIE, session))
     assert response.status == 503
+
+
+async def test_member_cache_not_ready_keeps_sessions(client, bot, db) -> None:
+    session = await log_in(client, bot)
+    bot.ready = False
+    del bot.guild.members[MOD_ID]  # not cached yet
+    response = await client.get("/api/me", headers=cookie(SESSION_COOKIE, session))
+    assert response.status == 503
+    async with db() as s:
+        assert len((await s.scalars(select(PanelSession))).all()) == 1
+
+
+async def test_new_login_ends_the_browsers_previous_session(client, bot, db) -> None:
+    old = await log_in(client, bot)
+    bot.answer_discord(ADMIN_ID)
+    query, binding = await start_login(client)
+    headers = {"Cookie": f"{LOGIN_COOKIE}={binding}; {SESSION_COOKIE}={old}"}
+    response = await client.get(
+        "/auth/callback",
+        params={"code": CODE, "state": query["state"][0]},
+        headers=headers,
+        allow_redirects=False,
+    )
+    assert response.status == 302
+    async with db() as s:
+        rows = (await s.scalars(select(PanelSession))).all()
+    assert [row.user_id for row in rows] == [ADMIN_ID]
 
 
 # CSRF

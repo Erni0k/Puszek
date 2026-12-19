@@ -17,6 +17,7 @@ panel has no passwords of its own.
 
 The bot checks the staff level on every request. If someone leaves the server or loses the
 staff role, their next request fails and all their panel sessions end.
+Until the bot has connected and loaded the member list after a start, the API answers 503.
 
 ## How login works
 
@@ -28,8 +29,8 @@ staff role, their next request fails and all their panel sessions end.
    Discord token.
 3. The bot creates a session and sets the `__Host-puszek_session` cookie with HttpOnly, Secure
    and SameSite=Lax. The session lasts `panel.session_hours` (default 8). One person can have at
-   most 5 sessions, and a new login ends the oldest. `POST /auth/logout` ends the current
-   session.
+   most 5 sessions, and a new login ends the oldest. A login also ends the session the browser
+   had before. `POST /auth/logout` ends the current session.
 
 The database stores only SHA-256 hashes of the session and CSRF tokens.
 

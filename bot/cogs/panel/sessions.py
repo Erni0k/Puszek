@@ -105,6 +105,12 @@ class SessionStore:
         async with self._db() as session, session.begin():
             await session.execute(delete(PanelSession).where(PanelSession.id == session_id))
 
+    async def delete_token(self, token: str) -> None:
+        async with self._db() as session, session.begin():
+            await session.execute(
+                delete(PanelSession).where(PanelSession.token_hash == token_hash(token))
+            )
+
     async def delete_user(self, user_id: int) -> None:
         async with self._db() as session, session.begin():
             await session.execute(delete(PanelSession).where(PanelSession.user_id == user_id))

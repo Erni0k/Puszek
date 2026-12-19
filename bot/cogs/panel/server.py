@@ -119,7 +119,9 @@ class PanelState:
 
     def staff_level_of(self, user_id: int) -> tuple[discord.Member | None, StaffLevel]:
         guild = self.bot.get_guild(self.bot.home_guild_id)
-        if guild is None:
+        # Before the bot is ready the member cache may be incomplete, and a missing member
+        # would end that person's sessions.
+        if guild is None or not self.bot.is_ready():
             raise PanelError(503, "The bot is not connected to the server yet.")
         member = guild.get_member(user_id)
         if member is None:
@@ -308,6 +310,8 @@ async def callback(request: web.Request) -> web.StreamResponse:
     member, level = panel.staff_level_of(user_id)
     if member is None or level < StaffLevel.MODERATOR:
         raise PanelError(403, "Only moderators and the board can use the panel.")
+    if previous := request.cookies.get(SESSION_COOKIE):
+        await panel.sessions.delete_token(previous)
     session = await panel.sessions.create(user_id)
     await record_auth_event(panel.bot, user_id, "login")
     response = web.Response(status=302, headers={"Location": "/"})
