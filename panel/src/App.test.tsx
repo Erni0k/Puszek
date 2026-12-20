@@ -94,6 +94,6 @@ describe("app", () => {
       "/api/status": () => jsonResponse(makeStatus()),
     });
     await screen.findByText("1.2.3");
-    expect(screen.getByRole("navigation").textContent).toBe("Status");
+    expect(screen.getByRole("navigation").textContent).toBe("StatusEvents");
   });
 });

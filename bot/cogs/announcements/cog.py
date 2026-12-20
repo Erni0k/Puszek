@@ -5,8 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -17,25 +15,30 @@ from discord.ext import commands, tasks
 from sqlalchemy import delete, select
 
 from bot.cogs.announcements.logic import (
+    MAX_CONTENT_LENGTH,
     MAX_OPTIONS,
+    MAX_TITLE_LENGTH,
     POLL_TEMPLATE,
-    announcement_embed,
-    announcement_mentions,
+    clean_text,
     dump_options,
     load_options,
     open_poll_embed,
     parse_poll_options,
-    ping_content,
-    ping_role_problem,
-    ping_warning,
     poll_custom_id,
     results_embed,
     tally,
     validate_poll_duration,
-    validate_schedule,
     vote_change,
 )
 from bot.cogs.announcements.models import Poll, PollVote, ScheduledAnnouncement
+from bot.cogs.announcements.service import (
+    AnnouncementService,
+    Clock,
+    Draft,
+    PostChannel,
+    check_ping,
+    check_post_channel,
+)
 from bot.core.clicks import click_transaction
 from bot.core.cooldowns import CooldownView, ModuleModal
 from bot.core.errors import (
@@ -45,16 +48,10 @@ from bot.core.errors import (
     report_error,
 )
 from bot.core.modlog import LogChannel
-from bot.core.permissions import StaffLevel, require_staff, staff_level
+from bot.core.permissions import StaffLevel, require_staff
 from bot.utils.coalesce import Coalescer
 from bot.utils.embeds import Colour, Trusted, escape_user_text, info_embed, success_embed
-from bot.utils.time import (
-    DateTimeError,
-    as_utc,
-    discord_timestamp,
-    parse_duration,
-    parse_local_datetime,
-)
+from bot.utils.time import as_utc, discord_timestamp, parse_duration
 
 if TYPE_CHECKING:
     from bot.core.bot import PuszekBot
@@ -62,13 +59,8 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 TASK_INTERVAL_SECONDS = 30
-POST_PERMISSIONS = discord.Permissions(view_channel=True, send_messages=True, embed_links=True)
 NO_MENTIONS = discord.AllowedMentions.none()
 PREVIEW_TIMEOUT_SECONDS = 900
-LIST_LIMIT = 20
-
-Clock = Callable[[], datetime]
-PostChannel = discord.TextChannel | discord.Thread
 
 
 def _utcnow() -> datetime:
@@ -81,34 +73,6 @@ def _context(interaction: discord.Interaction[Any]) -> tuple[discord.Guild, disc
     return interaction.guild, interaction.user
 
 
-def check_post_channel(
-    channel: object, guild: discord.Guild, actor: discord.Member | None = None
-) -> PostChannel:
-    """A text channel (or thread) of ``guild`` where the bot, and ``actor`` if given,
-    can post."""
-    if not isinstance(channel, PostChannel) or channel.guild.id != guild.id:
-        raise UserFacingError("Pick a text channel on this server.")
-    if not channel.permissions_for(guild.me).is_superset(POST_PERMISSIONS):
-        raise UserFacingError(
-            f"The bot needs View Channel, Send Messages and Embed Links in {channel.mention}."
-        )
-    if actor is not None and not channel.permissions_for(actor).send_messages:
-        raise UserFacingError(f"You cannot send messages in {channel.mention}.")
-    return channel
-
-
-@dataclass(slots=True)
-class Draft:
-    """An announcement between the modal and the Send button."""
-
-    author_id: int
-    channel_id: int
-    role_id: int | None
-    send_at: datetime | None
-    title: str | None = None
-    content: str = ""
-
-
 # --- announcement UI ---------------------------------------------------------------------
 
 
@@ -118,10 +82,12 @@ class AnnouncementModal(ModuleModal):
         self.cog = cog
         self.draft = draft
         self.title_input: discord.ui.TextInput[AnnouncementModal] = discord.ui.TextInput(
-            label="Title (optional)", required=False, max_length=256
+            label="Title (optional)", required=False, max_length=MAX_TITLE_LENGTH
         )
         self.content_input: discord.ui.TextInput[AnnouncementModal] = discord.ui.TextInput(
-            label="Content", style=discord.TextStyle.paragraph, max_length=4000
+            label="Content",
+            style=discord.TextStyle.paragraph,
+            max_length=MAX_CONTENT_LENGTH,
         )
         self.add_item(self.title_input)
         self.add_item(self.content_input)
@@ -132,10 +98,9 @@ class AnnouncementModal(ModuleModal):
         return interaction.user.id == self.draft.author_id
 
     async def on_submit(self, interaction: discord.Interaction[Any]) -> None:
-        self.draft.title = self.title_input.value.strip() or None
-        self.draft.content = self.content_input.value.strip()
-        if not self.draft.content:
-            raise UserFacingError("The announcement cannot be empty.")
+        self.draft.title, self.draft.content = clean_text(
+            self.title_input.value, self.content_input.value
+        )
         await self.cog.show_preview(interaction, self.draft)
 
 
@@ -250,6 +215,7 @@ class Announcements(commands.Cog):
     def __init__(self, bot: PuszekBot, clock: Clock = _utcnow) -> None:
         self.bot = bot
         self.clock = clock
+        self.service = AnnouncementService(bot, clock)
         self.refreshes = Coalescer()
 
     async def cog_load(self) -> None:
@@ -280,17 +246,8 @@ class Announcements(commands.Cog):
     ) -> None:
         guild, actor = _context(interaction)
         check_post_channel(channel, guild, actor)
-        if ping is not None:
-            problem = ping_role_problem(ping)
-            if problem:
-                raise UserFacingError(problem)
-        send_at = None
-        if schedule is not None:
-            try:
-                send_at = parse_local_datetime(schedule, self.bot.config.tz)
-            except DateTimeError as exc:
-                raise UserFacingError(str(exc)) from None
-            validate_schedule(send_at, self.clock())
+        check_ping(ping)
+        send_at = self.service.parse_send_at(schedule) if schedule is not None else None
         draft = Draft(
             author_id=actor.id,
             channel_id=channel.id,
@@ -301,19 +258,17 @@ class Announcements(commands.Cog):
 
     async def show_preview(self, interaction: discord.Interaction[Any], draft: Draft) -> None:
         guild, _ = _context(interaction)
+        preview = self.service.preview(guild, draft)
         lines = [f"**Preview.** Channel: <#{draft.channel_id}>"]
         if draft.role_id is not None:
             lines.append(f"Ping: <@&{draft.role_id}> (only this role)")
-            role = guild.get_role(draft.role_id)
-            if role is not None:
-                warning = ping_warning(role, guild.me.guild_permissions.mention_everyone)
-                if warning:
-                    lines.append(f"⚠️ {warning}")
+        if preview.warning:
+            lines.append(f"⚠️ {preview.warning}")
         if draft.send_at is not None:
             lines.append(f"Scheduled for {discord_timestamp(draft.send_at, 'F')}")
         await interaction.response.send_message(
             content="\n".join(lines),
-            embed=announcement_embed(draft.title, draft.content),
+            embed=preview.embed,
             view=PreviewView(self, draft),
             allowed_mentions=NO_MENTIONS,
             ephemeral=True,
@@ -322,64 +277,21 @@ class Announcements(commands.Cog):
     async def confirm(self, interaction: discord.Interaction[Any], draft: Draft) -> str:
         """Post or schedule the draft. Returns the text for the author."""
         guild, actor = _context(interaction)
-        # The author's level and the channel may have changed since the preview.
-        if staff_level(actor, self.bot.config.roles) < StaffLevel.ADMIN:
-            raise UserFacingError("You need the admin staff level to use this.")
-        channel = check_post_channel(guild.get_channel_or_thread(draft.channel_id), guild, actor)
-        if draft.send_at is not None:
-            if draft.send_at <= self.clock():
-                raise UserFacingError("The scheduled time has passed. Run /announce again.")
-            async with self.bot.db() as session, session.begin():
-                row = ScheduledAnnouncement(
-                    guild_id=guild.id,
-                    channel_id=channel.id,
-                    role_id=draft.role_id,
-                    title=draft.title,
-                    content=draft.content,
-                    send_at=draft.send_at,
-                    created_by=actor.id,
-                )
-                session.add(row)
+        result = await self.service.submit(guild, actor, draft)
+        if isinstance(result, ScheduledAnnouncement):
             return (
-                f"Scheduled as `#{row.id}` for {discord_timestamp(draft.send_at, 'F')} in "
-                f"{channel.mention}. Cancel with `/announcements cancel`."
+                f"Scheduled as `#{result.id}` for {discord_timestamp(result.send_at, 'F')} in "
+                f"<#{result.channel_id}>. Cancel with `/announcements cancel`."
             )
-        message = await self.post(channel, draft.title, draft.content, draft.role_id)
-        return f"Posted: {message.jump_url}"
-
-    async def post(
-        self, channel: PostChannel, title: str | None, content: str, role_id: int | None
-    ) -> discord.Message:
-        if role_id is not None:
-            role = channel.guild.get_role(role_id)
-            if role is None or ping_role_problem(role):
-                raise UserFacingError("The role to ping no longer exists.")
-        return await channel.send(
-            content=ping_content(role_id),
-            embed=announcement_embed(title, content),
-            allowed_mentions=announcement_mentions(role_id),
-        )
+        return f"Posted: {result.jump_url}"
 
     # --- /announcements ------------------------------------------------------------------
 
     @scheduled_group.command(name="list", description="List scheduled announcements")
     @require_staff(StaffLevel.ADMIN)
     async def list_scheduled(self, interaction: discord.Interaction) -> None:
-        async with self.bot.db() as session:
-            rows = (
-                await session.scalars(
-                    select(ScheduledAnnouncement)
-                    .where(
-                        ScheduledAnnouncement.guild_id == self.bot.home_guild_id,
-                        ScheduledAnnouncement.sent_at.is_(None),
-                        ScheduledAnnouncement.failed.is_(False),
-                    )
-                    .order_by(ScheduledAnnouncement.send_at)
-                    .limit(LIST_LIMIT)
-                )
-            ).all()
         lines = []
-        for row in rows:
+        for row in await self.service.pending():
             title = escape_user_text(row.title or row.content[:60])
             lines.append(
                 f"`#{row.id}` {discord_timestamp(row.send_at, 'f')} in <#{row.channel_id}>: {title}"
@@ -395,16 +307,7 @@ class Announcements(commands.Cog):
     @app_commands.describe(number="Number from /announcements list")
     @require_staff(StaffLevel.ADMIN)
     async def cancel_scheduled(self, interaction: discord.Interaction, number: int) -> None:
-        async with self.bot.db() as session, session.begin():
-            result = await session.execute(
-                delete(ScheduledAnnouncement).where(
-                    ScheduledAnnouncement.id == number,
-                    ScheduledAnnouncement.guild_id == self.bot.home_guild_id,
-                    ScheduledAnnouncement.sent_at.is_(None),
-                )
-            )
-        if not result.rowcount:
-            raise UserFacingError("There is no pending announcement with that number.")
+        await self.service.cancel(number)
         await interaction.response.send_message(
             embed=success_embed("Cancelled", f"Scheduled announcement #{number} was cancelled."),
             ephemeral=True,
@@ -644,7 +547,7 @@ class Announcements(commands.Cog):
             reason = None
             try:
                 channel = check_post_channel(guild.get_channel_or_thread(row.channel_id), guild)
-                message = await self.post(channel, row.title, row.content, row.role_id)
+                message = await self.service.post(channel, row.title, row.content, row.role_id)
                 message_id = message.id
             except UserFacingError as exc:
                 reason = str(exc)

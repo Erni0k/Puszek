@@ -25,6 +25,7 @@ from bot.cogs.events.logic import (
     list_line,
     next_occurrence,
     parse_custom_id,
+    parse_event_times,
     phase,
     reminder_flags,
     reminders_passed,
@@ -32,6 +33,7 @@ from bot.cogs.events.logic import (
     where_text,
 )
 from bot.cogs.events.models import ClubEvent, EventAttendance, EventSignup, EventStatus
+from bot.cogs.events.service import NewEvent
 from bot.cogs.events.views import CHECKIN, SIGNUP, EventButton, build_event_view
 from bot.config import BotConfig
 from bot.core.errors import MissingStaffLevelError, UserFacingError
@@ -422,7 +424,7 @@ async def test_publish_retry_does_not_duplicate(setup) -> None:
     event = await add_event(setup.db, scheduled_event_id=None, message_id=None)
     setup.channel.send.side_effect = discord.HTTPException(MagicMock(status=500), "down")
     with pytest.raises(discord.HTTPException):
-        await setup.cog.publish(setup.guild, event.id)
+        await setup.cog.service.publish(setup.guild, event.id)
     (stored,) = await events(setup.db)
     assert stored.scheduled_event_id is not None and stored.message_id is None
 
@@ -436,7 +438,7 @@ async def test_publish_retry_does_not_duplicate(setup) -> None:
 
 async def test_external_event_gets_location(setup) -> None:
     event = await add_event(setup.db, scheduled_event_id=None, message_id=None)
-    await setup.cog.publish(setup.guild, event.id)
+    await setup.cog.service.publish(setup.guild, event.id)
     kwargs = setup.guild.create_scheduled_event.await_args.kwargs
     assert kwargs["entity_type"] is discord.EntityType.external
     assert kwargs["location"] == "Room 204"
@@ -529,9 +531,10 @@ def test_announcement_channel_needs_the_actors_permission(setup) -> None:
         id(who), discord.Permissions.all()
     )
     with pytest.raises(UserFacingError, match="yourself"):
-        setup.cog.announcement_channel(setup.guild, actor, setup.channel)
+        setup.cog.service.announcement_channel(setup.guild, actor, setup.channel)
     allowed.clear()
-    assert setup.cog.announcement_channel(setup.guild, actor, setup.channel) is setup.channel
+    channel = setup.cog.service.announcement_channel(setup.guild, actor, setup.channel)
+    assert channel is setup.channel
 
 
 @pytest.mark.parametrize(
@@ -553,3 +556,75 @@ def test_create_events_permission_is_enough() -> None:
     check_bot_can_create_events(discord.Permissions(create_events=True))
     with pytest.raises(UserFacingError, match="Create Events"):
         check_bot_can_create_events(discord.Permissions(manage_events=True))
+
+
+# --- service -----------------------------------------------------------------------------
+
+
+def new_event(**overrides) -> NewEvent:
+    values = {
+        "title": "Workshop",
+        "description": "Intro",
+        "start_at": START,
+        "end_at": END,
+        "location": "Room 204",
+    }
+    return NewEvent(**(values | overrides))
+
+
+def service_setup(setup) -> discord.Member:
+    setup.channel.guild = setup.guild
+    setup.channel.permissions_for.return_value = discord.Permissions.all()
+    setup.guild.me.guild_permissions = discord.Permissions.all()
+    setup.bot.settings_store = SimpleNamespace(
+        get=lambda key: CHANNEL_ID if key == "channels.events" else None
+    )
+    return setup.members[1]
+
+
+async def test_service_creates_and_publishes(setup) -> None:
+    actor = service_setup(setup)
+    event = await setup.cog.service.create(setup.guild, actor, new_event())
+    assert event.message_id is not None and event.scheduled_event_id is not None
+    assert [e.id for e in await setup.cog.service.upcoming()] == [event.id]
+
+
+async def test_service_leaves_nothing_when_publishing_fails(setup) -> None:
+    actor = service_setup(setup)
+    setup.channel.send.side_effect = discord.HTTPException(MagicMock(status=403), "no")
+    setup.scheduled.delete = AsyncMock()
+    with pytest.raises(UserFacingError, match="could not be created"):
+        await setup.cog.service.create(setup.guild, actor, new_event())
+    assert await events(setup.db) == []
+    setup.scheduled.delete.assert_awaited_once()
+
+
+async def test_service_checks_before_storing(setup) -> None:
+    actor = service_setup(setup)
+    with pytest.raises(UserFacingError, match="either a location"):
+        await setup.cog.service.create(setup.guild, actor, new_event(location=None))
+    setup.guild.me.guild_permissions = discord.Permissions.none()
+    with pytest.raises(UserFacingError, match="Create Events"):
+        await setup.cog.service.create(setup.guild, actor, new_event())
+    assert await events(setup.db) == []
+
+
+async def test_service_cancel_notifies_and_hides_from_upcoming(setup) -> None:
+    event = await add_event(setup.db, weekly=True)
+    await setup.cog.toggle_signup(event, 1)
+    setup.scheduled.cancel = AsyncMock()
+    cancelled, notified = await setup.cog.service.cancel(setup.guild, event.id)
+    assert (cancelled.status, cancelled.weekly, notified) == (EventStatus.CANCELLED, False, 1)
+    setup.members[1].send.assert_awaited_once()
+    assert await setup.cog.service.upcoming() == []
+    with pytest.raises(UserFacingError, match="already over"):
+        await setup.cog.service.cancel(setup.guild, event.id)
+
+
+def test_parse_event_times_uses_the_zone() -> None:
+    start, end = parse_event_times("2026-12-10T18:00", "20:00", WARSAW)
+    assert (start, end) == (START, END)
+    start, _ = parse_event_times("01.07.2027 18:00", "20:00", WARSAW)
+    assert start == datetime(2027, 7, 1, 16, 0, tzinfo=UTC)
+    with pytest.raises(UserFacingError, match="Invalid date"):
+        parse_event_times("soon", "20:00", WARSAW)

@@ -6,7 +6,6 @@ from __future__ import annotations
 import io
 import logging
 import re
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -14,36 +13,40 @@ from typing import TYPE_CHECKING, Any
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import or_, select, update
 
 from bot.cogs.events.logic import (
     REMINDER_OFFSETS,
     Phase,
     Reminder,
     attendance_csv,
-    attendance_rows,
-    cancelled_embed,
-    check_bot_can_create_events,
     choice_name,
     due_reminder,
-    event_embed,
     export_filename,
     list_line,
     next_occurrence,
+    parse_event_times,
     phase,
     reminder_embed,
     reminder_flags,
     reminders_passed,
-    validate_times,
 )
 from bot.cogs.events.models import ClubEvent, EventAttendance, EventSignup, EventStatus
-from bot.cogs.events.views import CHECKIN, SIGNUP, EventButton, build_event_view
+from bot.cogs.events.service import (
+    NO_MENTIONS,
+    Clock,
+    EventService,
+    NewEvent,
+    VoiceLike,
+    jump_url,
+)
+from bot.cogs.events.views import CHECKIN, SIGNUP, EventButton
 from bot.core.clicks import click_transaction
 from bot.core.errors import UserFacingError, report_error
 from bot.core.permissions import StaffLevel, require_staff
 from bot.utils.coalesce import Coalescer
 from bot.utils.embeds import Trusted, info_embed, success_embed
-from bot.utils.time import DateTimeError, as_utc, discord_timestamp, parse_local_datetime
+from bot.utils.time import discord_timestamp
 
 if TYPE_CHECKING:
     from zoneinfo import ZoneInfo
@@ -54,14 +57,8 @@ log = logging.getLogger(__name__)
 
 TASK_INTERVAL_SECONDS = 60
 EVENT_ID_RE = re.compile(r"[0-9]{1,18}")  # fits into a SQLite integer
-POST_PERMISSIONS = discord.Permissions(view_channel=True, send_messages=True, embed_links=True)
-NO_MENTIONS = discord.AllowedMentions.none()
 # Weekly occurrences waiting to be published are retried for this long after their start.
 PUBLISH_GRACE = timedelta(hours=1)
-LIST_LIMIT = 15
-
-Clock = Callable[[], datetime]
-VoiceLike = discord.VoiceChannel | discord.StageChannel
 
 
 def _utcnow() -> datetime:
@@ -72,12 +69,6 @@ def _context(interaction: discord.Interaction[Any]) -> tuple[discord.Guild, disc
     if interaction.guild is None or not isinstance(interaction.user, discord.Member):
         raise UserFacingError("This can only be used on the server.")
     return interaction.guild, interaction.user
-
-
-def _jump_url(event: ClubEvent) -> str | None:
-    if event.message_id is None:
-        return None
-    return f"https://discord.com/channels/{event.guild_id}/{event.channel_id}/{event.message_id}"
 
 
 class Events(commands.Cog):
@@ -94,6 +85,7 @@ class Events(commands.Cog):
     def __init__(self, bot: PuszekBot, clock: Clock = _utcnow) -> None:
         self.bot = bot
         self.clock = clock
+        self.service = EventService(bot, clock)
         self.refreshes = Coalescer()
 
     async def cog_load(self) -> None:
@@ -104,114 +96,12 @@ class Events(commands.Cog):
         self.event_task.cancel()
         self.bot.remove_dynamic_items(EventButton)
 
-    # --- helpers -------------------------------------------------------------------------
-
     @property
     def tz(self) -> ZoneInfo:
         return self.bot.config.tz
 
-    def announcement_channel(
-        self, guild: discord.Guild, actor: discord.Member, chosen: discord.TextChannel | None
-    ) -> discord.TextChannel:
-        if chosen is not None:
-            if not chosen.permissions_for(actor).send_messages:
-                raise UserFacingError("You cannot send messages in that channel yourself.")
-        else:
-            channel_id = self.bot.settings_store.get(
-                "channels.events"
-            ) or self.bot.settings_store.get("channels.announcements")
-            if channel_id is None:
-                raise UserFacingError("Pick announce_in, or set channels.events with /config set.")
-            chosen = guild.get_channel(channel_id)  # type: ignore[assignment]
-        if not isinstance(chosen, discord.TextChannel) or chosen.guild.id != guild.id:
-            raise UserFacingError("The announcement channel must be a text channel here.")
-        if not chosen.permissions_for(guild.me).is_superset(POST_PERMISSIONS):
-            raise UserFacingError(
-                f"The bot needs View Channel, Send Messages and Embed Links in {chosen.mention}."
-            )
-        return chosen
-
-    async def load_event(self, event_id: int) -> ClubEvent:
-        async with self.bot.db() as session:
-            event = await session.get(ClubEvent, event_id)
-        if event is None or event.guild_id != self.bot.home_guild_id:
-            raise UserFacingError("There is no event with that number.")
-        return event
-
-    async def fetch_scheduled(
-        self, guild: discord.Guild, event: ClubEvent
-    ) -> discord.ScheduledEvent | None:
-        if event.scheduled_event_id is None:
-            return None
-        cached = guild.get_scheduled_event(event.scheduled_event_id)
-        if cached is not None:
-            return cached
-        try:
-            return await guild.fetch_scheduled_event(event.scheduled_event_id)
-        except discord.HTTPException:
-            return None
-
-    async def refresh_message(self, event: ClubEvent) -> None:
-        """Edit the announcement to match the event (sign-ups, status, buttons)."""
-        if event.message_id is None:
-            return
-        channel = self.bot.get_channel(event.channel_id)
-        if not isinstance(channel, discord.TextChannel):
-            return
-        try:
-            await channel.get_partial_message(event.message_id).edit(
-                embed=event_embed(event, len(event.signups)),
-                view=build_event_view(event, self.clock()),
-            )
-        except discord.HTTPException as exc:
-            log.info("Could not refresh event %s: HTTP %s", event.id, exc.status)
-
     async def refresh_signups(self, event_id: int) -> None:
-        await self.refresh_message(await self.load_event(event_id))
-
-    async def store(self, event_id: int, **values: Any) -> None:
-        async with self.bot.db() as session, session.begin():
-            await session.execute(
-                update(ClubEvent).where(ClubEvent.id == event_id).values(**values)
-            )
-
-    async def publish(self, guild: discord.Guild, event_id: int) -> ClubEvent:
-        """Create the Discord scheduled event and post the announcement, whichever is
-        missing. Each step is stored as soon as it is done, so calling this again after
-        a failure never creates duplicates."""
-        event = await self.load_event(event_id)
-        if event.scheduled_event_id is None:
-            kwargs: dict[str, Any] = {
-                "name": event.title,
-                "description": event.description,
-                "start_time": as_utc(event.start_at),
-                "end_time": as_utc(event.end_at),
-                "privacy_level": discord.PrivacyLevel.guild_only,
-            }
-            if event.voice_channel_id is not None:
-                stage = isinstance(guild.get_channel(event.voice_channel_id), discord.StageChannel)
-                kwargs["channel"] = discord.Object(id=event.voice_channel_id)
-                kwargs["entity_type"] = (
-                    discord.EntityType.stage_instance if stage else discord.EntityType.voice
-                )
-            else:
-                kwargs["entity_type"] = discord.EntityType.external
-                kwargs["location"] = event.location or "-"
-            scheduled = await guild.create_scheduled_event(**kwargs)
-            event.scheduled_event_id = scheduled.id
-            await self.store(event.id, scheduled_event_id=scheduled.id)
-        if event.message_id is None:
-            channel = guild.get_channel(event.channel_id)
-            if not isinstance(channel, discord.TextChannel):
-                raise UserFacingError("The announcement channel no longer exists.")
-            message = await channel.send(
-                embed=event_embed(event, len(event.signups)),
-                view=build_event_view(event, self.clock()),
-                allowed_mentions=NO_MENTIONS,
-            )
-            event.message_id = message.id
-            await self.store(event.id, message_id=message.id)
-        return event
+        await self.service.refresh_message(await self.service.load_event(event_id))
 
     # --- commands ------------------------------------------------------------------------
 
@@ -258,64 +148,29 @@ class Events(commands.Cog):
         weekly: bool = False,
     ) -> None:
         guild, actor = _context(interaction)
-        if (location is None) == (voice_channel is None):
-            raise UserFacingError("Give either a location or a voice channel.")
-        try:
-            start_at = parse_local_datetime(start, self.tz)
-            end_at = parse_local_datetime(end, self.tz, base=start_at)
-        except DateTimeError as exc:
-            raise UserFacingError(str(exc)) from None
-        validate_times(start_at, end_at, self.clock(), weekly=weekly)
-        channel = self.announcement_channel(guild, actor, announce_in)
-        check_bot_can_create_events(guild.me.guild_permissions)
-
+        start_at, end_at = parse_event_times(start, end, self.tz)
+        new = NewEvent(
+            title=title,
+            description=description,
+            start_at=start_at,
+            end_at=end_at,
+            location=location,
+            voice_channel=voice_channel,
+            announce_in=announce_in,
+            weekly=weekly,
+        )
         await interaction.response.defer(ephemeral=True)
-        async with self.bot.db() as session, session.begin():
-            event = ClubEvent(
-                guild_id=guild.id,
-                title=title,
-                description=description,
-                location=location,
-                voice_channel_id=voice_channel.id if voice_channel else None,
-                start_at=start_at,
-                end_at=end_at,
-                weekly=weekly,
-                channel_id=channel.id,
-                created_by=actor.id,
-            )
-            session.add(event)
-        try:
-            event = await self.publish(guild, event.id)
-        except (discord.HTTPException, UserFacingError) as exc:
-            await self.discard(guild, event.id)
-            status = getattr(exc, "status", None)
-            log.info("Could not publish event %s: HTTP %s", event.id, status)
-            raise UserFacingError(
-                "The event could not be created. Check the bot's permissions for the "
-                "announcement channel and the voice channel."
-            ) from None
+        event = await self.service.create(guild, actor, new)
         await interaction.followup.send(
             embed=success_embed(
                 "Event created",
                 Trusted(
                     f"Event `#{event.id}` starts {discord_timestamp(start_at, 'F')}.\n"
-                    f"{_jump_url(event)}"
+                    f"{jump_url(event)}"
                 ),
             ),
             ephemeral=True,
         )
-
-    async def discard(self, guild: discord.Guild, event_id: int) -> None:
-        """Undo a half-created event (scheduled event, message and row)."""
-        event = await self.load_event(event_id)
-        scheduled = await self.fetch_scheduled(guild, event)
-        if scheduled is not None:
-            try:
-                await scheduled.delete()
-            except discord.HTTPException:
-                log.debug("Scheduled event of %s was already gone", event_id)
-        async with self.bot.db() as session, session.begin():
-            await session.execute(delete(ClubEvent).where(ClubEvent.id == event_id))
 
     @event_group.command(name="cancel", description="Cancel an event (and its weekly repeats)")
     @app_commands.describe(event="Event to cancel")
@@ -323,37 +178,8 @@ class Events(commands.Cog):
     @require_staff(StaffLevel.MODERATOR)
     async def cancel(self, interaction: discord.Interaction, event: int) -> None:
         guild, _ = _context(interaction)
-        found = await self.load_event(event)
-        if found.status in (EventStatus.ENDED, EventStatus.CANCELLED):
-            raise UserFacingError("This event is already over.")
         await interaction.response.defer(ephemeral=True)
-        async with self.bot.db() as session, session.begin():
-            row = await session.get(ClubEvent, found.id)
-            if row is None:
-                raise UserFacingError("There is no event with that number.")
-            row.status = EventStatus.CANCELLED
-            row.weekly = False
-            found = row
-        scheduled = await self.fetch_scheduled(guild, found)
-        if scheduled is not None:
-            try:
-                await scheduled.cancel()
-            except discord.HTTPException:
-                try:
-                    await scheduled.delete()
-                except discord.HTTPException:
-                    log.info("Could not cancel the scheduled event of %s", found.id)
-        await self.refresh_message(found)
-        notified = 0
-        for signup in found.signups:
-            member = guild.get_member(signup.user_id)
-            if member is None:
-                continue
-            try:
-                await member.send(embed=cancelled_embed(found), allowed_mentions=NO_MENTIONS)
-                notified += 1
-            except discord.HTTPException:
-                continue
+        found, notified = await self.service.cancel(guild, event)
         await interaction.followup.send(
             embed=success_embed(
                 "Event cancelled",
@@ -365,19 +191,8 @@ class Events(commands.Cog):
     @event_group.command(name="list", description="List upcoming events")
     @require_staff(StaffLevel.MODERATOR)
     async def list_(self, interaction: discord.Interaction) -> None:
-        async with self.bot.db() as session:
-            events = (
-                await session.scalars(
-                    select(ClubEvent)
-                    .where(
-                        ClubEvent.guild_id == self.bot.home_guild_id,
-                        ClubEvent.status.in_((EventStatus.SCHEDULED, EventStatus.ACTIVE)),
-                    )
-                    .order_by(ClubEvent.start_at)
-                    .limit(LIST_LIMIT)
-                )
-            ).all()
-        lines = [f"{list_line(event)}\n{_jump_url(event) or ''}".rstrip() for event in events]
+        events = await self.service.upcoming()
+        lines = [f"{list_line(event)}\n{jump_url(event) or ''}".rstrip() for event in events]
         await interaction.response.send_message(
             embed=info_embed("Upcoming events", Trusted("\n".join(lines) or "No upcoming events.")),
             ephemeral=True,
@@ -389,26 +204,14 @@ class Events(commands.Cog):
     @require_staff(StaffLevel.ADMIN)
     async def export(self, interaction: discord.Interaction, event: int) -> None:
         guild, _ = _context(interaction)
-        found = await self.load_event(event)
-        async with self.bot.db() as session:
-            attendance = (
-                await session.scalars(
-                    select(EventAttendance).where(EventAttendance.event_id == found.id)
-                )
-            ).all()
-        signup_ids = [signup.user_id for signup in found.signups]
-        names = {}
-        for user_id in {*signup_ids, *(row.user_id for row in attendance)}:
-            member = guild.get_member(user_id)
-            if member is not None:
-                names[user_id] = member.display_name
-        rows = attendance_rows(signup_ids, attendance, names)
+        found, rows = await self.service.attendance(guild, event)
         data = attendance_csv(rows, self.tz)
         present = sum(1 for row in rows if row.checked_in_at)
+        signed_up = sum(1 for row in rows if row.signed_up)
         await interaction.response.send_message(
             embed=info_embed(
                 f"Attendance: {found.title}",
-                f"{present} checked in, {len(signup_ids)} signed up.",
+                f"{present} checked in, {signed_up} signed up.",
             ),
             file=discord.File(io.BytesIO(data), filename=export_filename(found, self.tz)),
             ephemeral=True,
@@ -553,7 +356,7 @@ class Events(commands.Cog):
             if member is not None:
                 try:
                     await member.send(
-                        embed=reminder_embed(event, kind, _jump_url(event)),
+                        embed=reminder_embed(event, kind, jump_url(event)),
                         allowed_mentions=NO_MENTIONS,
                     )
                 except discord.HTTPException:
@@ -596,10 +399,10 @@ class Events(commands.Cog):
                 row.status = new_status
                 event = row
             await self.sync_scheduled_status(guild, event)
-            await self.refresh_message(event)
+            await self.service.refresh_message(event)
 
     async def sync_scheduled_status(self, guild: discord.Guild, event: ClubEvent) -> None:
-        scheduled = await self.fetch_scheduled(guild, event)
+        scheduled = await self.service.fetch_scheduled(guild, event)
         if scheduled is None:
             return
         try:
@@ -672,7 +475,7 @@ class Events(commands.Cog):
 
     async def try_publish(self, guild: discord.Guild, event_id: int) -> None:
         try:
-            await self.publish(guild, event_id)
+            await self.service.publish(guild, event_id)
         except (discord.HTTPException, UserFacingError) as exc:
             log.warning(
                 "Could not publish event %s yet: %s", event_id, getattr(exc, "status", "error")

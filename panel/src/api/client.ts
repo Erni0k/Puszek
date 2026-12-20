@@ -152,6 +152,7 @@ export function createApiClient({
     delete: del,
     me,
     status: () => get<Status>("/api/status"),
+    ...eventEndpoints(get, post, del),
     /** Ends the session. A session that has already ended (401) counts as logged out. */
     async logout(): Promise<void> {
       try {
@@ -162,5 +163,149 @@ export function createApiClient({
         csrfToken = null;
       }
     },
+  };
+}
+
+// --- Events and announcements (bot/cogs/panel/routes_events.py) ---------------------------
+// Times come as ISO UTC and as text in the bot's zone (`timezone`), e.g. "2026-12-10 18:00".
+
+export interface ChannelOption {
+  id: string;
+  name: string;
+}
+
+export interface EventItem {
+  id: number;
+  title: string;
+  description: string;
+  location: string | null;
+  voice_channel_id: string | null;
+  channel_id: string;
+  start_at: string;
+  end_at: string;
+  start_local: string;
+  end_local: string;
+  weekly: boolean;
+  status: string;
+  signups: number;
+  message_url: string | null;
+}
+
+export interface EventList {
+  timezone: string;
+  events: EventItem[];
+  channels: ChannelOption[];
+  voice_channels: ChannelOption[];
+}
+
+export interface EventCreate {
+  title: string;
+  description: string;
+  /** In the bot's zone, e.g. "2026-12-10T18:00". */
+  start: string;
+  /** A full date and time, or only "HH:MM" on the start day. */
+  end: string;
+  location?: string | null;
+  voice_channel_id?: string | null;
+  /** Leave out for channels.events. */
+  channel_id?: string | null;
+  weekly?: boolean;
+}
+
+export interface EventCancelled {
+  event: EventItem;
+  notified: number;
+}
+
+/** One row of the attendance export; the keys are the CSV columns. */
+export interface AttendanceEntry {
+  user_id: string;
+  name: string;
+  signed_up: boolean;
+  checked_in: boolean;
+  checked_in_at: string | null;
+}
+
+export interface Attendance {
+  timezone: string;
+  event: EventItem;
+  rows: AttendanceEntry[];
+}
+
+export interface AnnouncementCreate {
+  channel_id: string;
+  role_id?: string | null;
+  title?: string | null;
+  content: string;
+  /** In the bot's zone; leave out to post now. */
+  send_at?: string | null;
+  dry_run?: boolean;
+}
+
+export interface Mentions {
+  everyone: boolean;
+  users: boolean;
+  roles: string[];
+}
+
+export interface AnnouncementPreview {
+  channel_id: string;
+  channel_name: string;
+  role_id: string | null;
+  role_name: string | null;
+  content: string | null;
+  embed_title: string | null;
+  embed_description: string | null;
+  allowed_mentions: Mentions;
+  warning: string | null;
+  send_at: string | null;
+  send_at_local: string | null;
+}
+
+export interface ScheduledItem {
+  id: number;
+  channel_id: string;
+  role_id: string | null;
+  title: string | null;
+  content: string;
+  send_at: string;
+  send_at_local: string;
+  created_by: string;
+}
+
+export interface AnnouncementList {
+  timezone: string;
+  scheduled: ScheduledItem[];
+  channels: ChannelOption[];
+  roles: ChannelOption[];
+}
+
+export interface AnnouncementResult {
+  status: "preview" | "posted" | "scheduled";
+  preview: AnnouncementPreview;
+  message_url: string | null;
+  scheduled: ScheduledItem | null;
+}
+
+const eventPath = (id: number) => `/api/events/${encodeURIComponent(id)}`;
+
+/** The attendance CSV. A plain link: the session cookie goes with it. */
+export const attendanceCsvUrl = (id: number) => `${eventPath(id)}/attendance?format=csv`;
+
+function eventEndpoints(
+  get: <T>(path: string) => Promise<T>,
+  post: <T>(path: string, body: unknown) => Promise<T>,
+  del: <T>(path: string) => Promise<T>,
+) {
+  return {
+    events: () => get<EventList>("/api/events"),
+    createEvent: (body: EventCreate) => post<EventItem>("/api/events", body),
+    cancelEvent: (id: number) => del<EventCancelled>(eventPath(id)),
+    attendance: (id: number) => get<Attendance>(`${eventPath(id)}/attendance`),
+    announcements: () => get<AnnouncementList>("/api/announcements"),
+    createAnnouncement: (body: AnnouncementCreate) =>
+      post<AnnouncementResult>("/api/announcements", body),
+    cancelAnnouncement: (id: number) =>
+      del<ScheduledItem>(`/api/announcements/${encodeURIComponent(id)}`),
   };
 }

@@ -83,6 +83,16 @@ def test_mentions_are_off_by_default() -> None:
 # Panel routes anyone may call. Everything else needs a logged-in session.
 PUBLIC_PANEL_ROUTES = {"/api/health"}
 PANEL_ORIGIN = "https://panel.example.ts.net"
+# Routes that must be in the test, so a route module that stops registering is noticed.
+EXPECTED_PANEL_ROUTES = {
+    ("GET", "/api/events"),
+    ("POST", "/api/events"),
+    ("DELETE", "/api/events/{event_id}"),
+    ("GET", "/api/events/{event_id}/attendance"),
+    ("GET", "/api/announcements"),
+    ("POST", "/api/announcements"),
+    ("DELETE", "/api/announcements/{announcement_id}"),
+}
 
 
 async def test_panel_routes_need_a_login() -> None:
@@ -100,12 +110,14 @@ async def test_panel_routes_need_a_login() -> None:
         if path not in PUBLIC_PANEL_ROUTES and not path.startswith("/auth/")
     ]
     assert len(protected) >= 2
+    assert EXPECTED_PANEL_ROUTES <= set(protected)
     client = TestClient(TestServer(app), cookie_jar=aiohttp.DummyCookieJar())
     await client.start_server()
     try:
         for method, path in protected:
             headers = {"Origin": PANEL_ORIGIN, "Content-Type": "application/json"}
-            response = await client.request(method, path, headers=headers, data="{}")
+            url = re.sub(r"\{\w+\}", "1", path)
+            response = await client.request(method, url, headers=headers, data="{}")
             assert response.status == 401, f"{method} {path}"
     finally:
         await client.close()
