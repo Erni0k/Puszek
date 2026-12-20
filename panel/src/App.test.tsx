@@ -33,7 +33,9 @@ describe("app", () => {
     const { container } = renderApp({
       "/api/me": () => jsonResponse(makeMe({ name: HTML_NAME })),
       "/api/status": () =>
-        jsonResponse(makeStatus({ modules: [{ name: HTML_NAME, enabled: true, protected: false }] })),
+        jsonResponse(
+          makeStatus({ modules: [{ name: HTML_NAME, enabled: true, protected: false }] }),
+        ),
     });
     await screen.findByText("1.2.3");
     expect(screen.getAllByText(HTML_NAME)).toHaveLength(2);
@@ -47,7 +49,38 @@ describe("app", () => {
       "/api/status": () => jsonResponse(makeStatus()),
     });
     await screen.findByText("1.2.3");
-    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("img.avatar")).toBeNull();
+  });
+
+  it("shows the server name and icon in the header", async () => {
+    const { container } = renderApp({
+      "/api/me": () =>
+        jsonResponse(
+          makeMe({
+            server: { name: HTML_NAME, icon: "https://cdn.discordapp.com/icons/42/i.png" },
+          }),
+        ),
+      "/api/status": () => jsonResponse(makeStatus()),
+    });
+    await screen.findByText("1.2.3");
+    expect(screen.getByText(HTML_NAME).textContent).toBe(HTML_NAME);
+    expect(container.querySelector("b")).toBeNull();
+    expect(container.querySelector("img.server-icon")?.getAttribute("src")).toBe(
+      "https://cdn.discordapp.com/icons/42/i.png",
+    );
+  });
+
+  it("shows no server icon when the server has none or it is not on the CDN", async () => {
+    for (const icon of [null, "https://evil.example/i.png"]) {
+      const { container, unmount } = renderApp({
+        "/api/me": () => jsonResponse(makeMe({ server: { name: "Club", icon } })),
+        "/api/status": () => jsonResponse(makeStatus()),
+      });
+      await screen.findByText("1.2.3");
+      expect(screen.getByText("Club").textContent).toBe("Club");
+      expect(container.querySelector("img.server-icon")).toBeNull();
+      unmount();
+    }
   });
 
   it("asks for a login when there is no session", async () => {

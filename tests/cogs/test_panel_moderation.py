@@ -53,6 +53,8 @@ class FakeGuild:
 
     def __init__(self) -> None:
         self.id = GUILD_ID
+        self.name = "Club"
+        self.icon = None
         self.owner_id = OWNER_ID
         self.member_count = 5
         self._members: dict[int, discord.Member] = {}

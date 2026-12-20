@@ -25,12 +25,19 @@ class HealthResponse(_Response):
     status: Literal["ok"] = "ok"
 
 
+class ServerInfo(_Response):
+    name: str
+    # Discord CDN address of the server icon, or None when the server has none.
+    icon: str | None
+
+
 class MeResponse(_Response):
     id: str
     name: str
     avatar: str
     level: Level
     csrf_token: str
+    server: ServerInfo
 
 
 class ModuleStatus(_Response):
