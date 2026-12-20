@@ -29,6 +29,7 @@ from bot.cogs.panel.schemas import (
     LogoutResponse,
     MeResponse,
     ModuleStatus,
+    ServerInfo,
     StatusResponse,
 )
 from bot.cogs.panel.sessions import ActiveSession, SessionStore
@@ -399,6 +400,7 @@ async def health(request: web.Request) -> web.StreamResponse:
 async def me(request: web.Request) -> web.StreamResponse:
     user = request[USER]
     member = user.member
+    guild = member.guild
     return json_response(
         MeResponse(
             id=str(member.id),
@@ -406,6 +408,9 @@ async def me(request: web.Request) -> web.StreamResponse:
             avatar=member.display_avatar.url,
             level=LEVEL_NAMES[user.level],
             csrf_token=user.session.csrf_token,
+            server=ServerInfo(
+                name=guild.name, icon=guild.icon.url if guild.icon is not None else None
+            ),
         )
     )
 

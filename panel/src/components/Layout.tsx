@@ -31,7 +31,11 @@ export function Layout() {
     <SessionProvider me={me}>
       <div className="app">
         <header className="header">
-          <span className="brand">Puszek panel</span>
+          <span className="brand">
+            <Avatar url={me.server.icon} className="server-icon" />
+            <span className="server-name">{me.server.name}</span>
+            <span className="brand-sub">Puszek panel</span>
+          </span>
           <Navigation routes={PANEL_ROUTES} level={me.level} />
           <div className="user">
             <Avatar url={me.avatar} />

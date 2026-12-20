@@ -67,6 +67,10 @@ def http_response(body: object, status: int = 200, url: str = TOKEN_URL) -> Http
 class FakeGuild:
     def __init__(self) -> None:
         self.id = GUILD_ID
+        self.name = "Koło <b>Cyber</b>"
+        self.icon: SimpleNamespace | None = SimpleNamespace(
+            url=f"https://cdn.discordapp.com/icons/{GUILD_ID}/i.png"
+        )
         self.owner_id = 1
         self.member_count = 123
         self.members: dict[int, discord.Member] = {}
@@ -388,6 +392,17 @@ async def test_me(client, bot) -> None:
     assert body["avatar"].startswith("https://cdn.discordapp.com/")
     assert body["level"] == "admin"
     assert len(body["csrf_token"]) == 64
+    assert body["server"] == {
+        "name": "Koło <b>Cyber</b>",
+        "icon": f"https://cdn.discordapp.com/icons/{GUILD_ID}/i.png",
+    }
+
+
+async def test_me_without_a_server_icon(client, bot) -> None:
+    bot.guild.icon = None
+    session = await log_in(client, bot, MOD_ID)
+    response = await client.get("/api/me", headers=cookie(SESSION_COOKIE, session))
+    assert (await response.json())["server"]["icon"] is None
 
 
 async def test_status(client, bot) -> None:

@@ -70,7 +70,24 @@ code {
 }
 
 .brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   font-weight: 700;
+}
+
+.server-icon {
+  border-radius: 8px;
+}
+
+.server-name {
+  overflow-wrap: anywhere;
+}
+
+.brand-sub {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 400;
 }
 
 .nav {

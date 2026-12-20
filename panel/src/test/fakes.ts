@@ -15,6 +15,7 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
     avatar: "https://cdn.discordapp.com/avatars/1/a.png",
     level: "moderator",
     csrf_token: "csrf-token",
+    server: { name: "Koło Cyber", icon: "https://cdn.discordapp.com/icons/42/i.png" },
     ...overrides,
   };
 }

@@ -83,7 +83,7 @@ log.
 | Route | Who | Answer |
 | --- | --- | --- |
 | `GET /api/health` | anyone | `{"status": "ok"}` |
-| `GET /api/me` | moderator | `id`, `name`, `avatar`, `level` (`moderator` or `admin`), `csrf_token` |
+| `GET /api/me` | moderator | `id`, `name`, `avatar`, `level` (`moderator` or `admin`), `csrf_token`, `server` (`name`, and `icon`: a Discord CDN address or `null`) |
 | `GET /api/status` | moderator | `version`, `started_at`, `uptime_seconds`, `latency_ms`, `member_count`, `modules` (`name`, `enabled`, `protected`) |
 | `GET /auth/login` | anyone | redirect to Discord |
 | `GET /auth/callback` | anyone | redirect to `/` with the session cookie, or to `/login?error=<code>` |
@@ -174,7 +174,7 @@ these pages:
   state of each module.
 - **No access.** Shown when the API answers 403.
 
-The menu shows only the pages the user's level allows. Each page and its level are listed in
+The header shows the server's name and icon. The menu shows only the pages the user's level allows. Each page and its level are listed in
 `panel/src/routes.ts`. All requests go through `panel/src/api/client.ts`. On 401 it opens the
 login page. A 403 from `/api/me` opens the no-access page. After a 403 from any other route,
 for example a missing level or an old CSRF token, the client asks `/api/me` again: that loads

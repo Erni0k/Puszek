@@ -2,12 +2,19 @@
 
 export type Level = "moderator" | "admin";
 
+export interface ServerInfo {
+  name: string;
+  /** Discord CDN address of the server icon, or null when it has none. */
+  icon: string | null;
+}
+
 export interface Me {
   id: string;
   name: string;
   avatar: string;
   level: Level;
   csrf_token: string;
+  server: ServerInfo;
 }
 
 export interface ModuleStatus {
