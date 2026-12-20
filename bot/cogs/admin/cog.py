@@ -8,32 +8,23 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from bot.core.administration import (
+    available_modules,
+    change_module,
+    change_setting,
+    check_module,
+    find_spec,
+    reset_setting,
+)
 from bot.core.errors import UserFacingError
 from bot.core.modlog import LogChannel
-from bot.core.modules import PROTECTED_MODULES, module_of
-from bot.core.permissions import (
-    StaffLevel,
-    require_staff,
-    role_assignment_problem,
-    staff_role_ids,
-)
-from bot.core.settings import (
-    SPECS,
-    SettingError,
-    SettingSpec,
-    SettingType,
-    SettingValue,
-    get_spec,
-    parse_value,
-)
+from bot.core.modules import PROTECTED_MODULES
+from bot.core.permissions import StaffLevel, require_staff
+from bot.core.settings import SPECS, SettingSpec, SettingType, SettingValue
 from bot.utils.embeds import Trusted, escape_user_text, info_embed, success_embed, warning_embed
 
 if TYPE_CHECKING:
     from bot.core.bot import PuszekBot
-
-LOG_CHANNEL_PERMISSIONS = discord.Permissions(
-    view_channel=True, send_messages=True, embed_links=True
-)
 
 
 def format_value(spec: SettingSpec, value: SettingValue) -> str:
@@ -45,51 +36,6 @@ def format_value(spec: SettingSpec, value: SettingValue) -> str:
     if spec.type is SettingType.ROLE:
         return f"<@&{value}>"
     return str(value)
-
-
-def validate_channel(
-    channel: object, guild: discord.Guild, bot_member: discord.Member
-) -> discord.TextChannel:
-    if not isinstance(channel, discord.TextChannel) or channel.guild.id != guild.id:
-        raise SettingError("That is not a text channel on this server.")
-    perms = channel.permissions_for(bot_member)
-    if not perms.is_superset(LOG_CHANNEL_PERMISSIONS):
-        raise SettingError(
-            "The bot needs View Channel, Send Messages and Embed Links in that channel."
-        )
-    return channel
-
-
-def validate_role(
-    role: discord.Role | None,
-    actor: discord.Member,
-    bot_member: discord.Member,
-    staff_roles: set[int],
-) -> discord.Role:
-    if role is None:
-        raise SettingError("That role does not exist on this server.")
-    problem = role_assignment_problem(role, actor, bot_member, staff_roles)
-    if problem:
-        raise SettingError(problem)
-    return role
-
-
-def resolve_value(
-    spec: SettingSpec,
-    raw: str,
-    guild: discord.Guild,
-    actor: discord.Member,
-    staff_roles: set[int],
-) -> SettingValue:
-    """Parse and validate a /config value against the guild. Raises SettingError."""
-    value = parse_value(spec, raw)
-    if value is None:
-        return None
-    if spec.type is SettingType.CHANNEL:
-        validate_channel(guild.get_channel(int(value)), guild, guild.me)
-    elif spec.type is SettingType.ROLE:
-        validate_role(guild.get_role(int(value)), actor, guild.me, staff_roles)
-    return value
 
 
 def setting_choices(current: str) -> list[app_commands.Choice[str]]:
@@ -148,16 +94,12 @@ class ConfigGroup(app_commands.Group, name="config", description="View and chang
         key: app_commands.Range[str, 1, 100],
         value: app_commands.Range[str, 1, 1000],
     ) -> None:
-        guild, actor = _actor(interaction)
-        try:
-            spec = get_spec(key)
-            parsed = resolve_value(spec, value, guild, actor, staff_role_ids(self.bot.config.roles))
-        except SettingError as exc:
-            raise UserFacingError(str(exc)) from exc
-        await self.bot.settings_store.set(spec.key, parsed, actor_id=actor.id)
+        _guild, actor = _actor(interaction)
+        change = await change_setting(self.bot, actor, key, value)
+        spec = change.spec
         fields = [
             ("Key", Trusted(f"`{spec.key}`"), True),
-            ("Value", shown_value(spec, format_value(spec, parsed)), True),
+            ("Value", shown_value(spec, format_value(spec, change.after)), True),
         ]
         await interaction.response.send_message(
             embed=success_embed("Setting changed", fields=fields), ephemeral=True
@@ -174,11 +116,8 @@ class ConfigGroup(app_commands.Group, name="config", description="View and chang
         self, interaction: discord.Interaction, key: app_commands.Range[str, 1, 100]
     ) -> None:
         _guild, actor = _actor(interaction)
-        try:
-            spec = get_spec(key)
-        except SettingError as exc:
-            raise UserFacingError(str(exc)) from exc
-        removed = await self.bot.settings_store.reset(spec.key)
+        spec = find_spec(key)
+        removed = await reset_setting(self.bot, spec.key) is not None
         text = "Reverted to the config.yaml value." if removed else "It was not changed."
         await interaction.response.send_message(
             embed=success_embed(Trusted(f"`{spec.key}`"), text), ephemeral=True
@@ -209,8 +148,7 @@ class ModuleGroup(app_commands.Group, name="module", description="Enable or disa
         return self.cog.bot
 
     def available(self) -> list[str]:
-        names = {module_of(cog) for cog in self.bot.cogs.values()}
-        return sorted(name for name in names if name)
+        return available_modules(self.bot)
 
     async def module_autocomplete(
         self, interaction: discord.Interaction, current: str
@@ -220,14 +158,6 @@ class ModuleGroup(app_commands.Group, name="module", description="Enable or disa
             for name in self.available()
             if current.lower() in name and name not in PROTECTED_MODULES
         ][:25]
-
-    def _check_module(self, name: str) -> str:
-        name = name.strip().lower()
-        if name not in self.available():
-            raise UserFacingError("Unknown module. Use /module list to see modules.")
-        if name in PROTECTED_MODULES:
-            raise UserFacingError(f"The {name} module cannot be turned off or on.")
-        return name
 
     @app_commands.command(name="list", description="List modules and their state.")
     @require_staff(StaffLevel.ADMIN)
@@ -246,12 +176,12 @@ class ModuleGroup(app_commands.Group, name="module", description="Enable or disa
 
     async def _toggle(self, interaction: discord.Interaction, name: str, enabled: bool) -> None:
         _guild, actor = _actor(interaction)
-        module = self._check_module(name)
+        check_module(self.bot, name)
         await interaction.response.defer(ephemeral=True)
-        synced = await self.bot.set_module_enabled(module, enabled, actor_id=actor.id)
+        change = await change_module(self.bot, actor, name, enabled)
         state = "enabled" if enabled else "disabled"
-        title = Trusted(f"Module `{module}` {state}")
-        if synced:
+        title = Trusted(f"Module `{change.name}` {state}")
+        if change.synced:
             embed = success_embed(title)
         else:
             embed = warning_embed(

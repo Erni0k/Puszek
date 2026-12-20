@@ -162,5 +162,75 @@ export function createApiClient({
         csrfToken = null;
       }
     },
+
+    // Settings and modules (bot/cogs/panel/routes_settings.py)
+    settings: () => get<SettingsList>("/api/settings"),
+    /** `previous` is the value the change is based on; the bot answers 409 if it changed. */
+    updateSetting: (key: string, value: SettingValue, previous: SettingValue) =>
+      put<Setting>(`/api/settings/${encodeURIComponent(key)}`, { value, previous }),
+    resetSetting: (key: string, previous: SettingValue) =>
+      del<Setting>(`/api/settings/${encodeURIComponent(key)}`, { previous }),
+    guildChannels: () => get<GuildChannels>("/api/guild/channels"),
+    guildRoles: () => get<GuildRoles>("/api/guild/roles"),
+    modules: () => get<ModuleList>("/api/modules"),
+    updateModule: (name: string, enabled: boolean) =>
+      put<ModuleUpdate>(`/api/modules/${encodeURIComponent(name)}`, { enabled }),
   };
+}
+
+// Settings and modules (bot/cogs/panel/routes_settings.py)
+
+/** Channel and role IDs are strings, numbers are numbers, text is text. */
+export type SettingValue = string | number | null;
+
+export type SettingType = "channel" | "role" | "int" | "text";
+
+export interface Setting {
+  key: string;
+  section: string;
+  type: SettingType;
+  description: string;
+  value: SettingValue;
+  default: SettingValue;
+  changed: boolean;
+  nullable: boolean;
+  minimum: number;
+  maximum: number;
+  max_length: number;
+}
+
+export interface SettingsList {
+  settings: Setting[];
+}
+
+export interface GuildChannel {
+  id: string;
+  name: string;
+  category: string | null;
+  bot_can_post: boolean;
+}
+
+export interface GuildChannels {
+  channels: GuildChannel[];
+}
+
+export interface GuildRole {
+  id: string;
+  name: string;
+  color: string | null;
+  problem: string | null;
+}
+
+export interface GuildRoles {
+  roles: GuildRole[];
+}
+
+export interface ModuleList {
+  modules: ModuleStatus[];
+}
+
+export interface ModuleUpdate {
+  module: ModuleStatus;
+  synced: boolean;
+  message: string;
 }

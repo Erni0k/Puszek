@@ -402,6 +402,9 @@ def static_handler(root: Path) -> Handler:
 
 
 def create_app(bot: PuszekBot) -> web.Application:
+    # Route modules import this one, so they are imported here.
+    from bot.cogs.panel.routes_settings import add_routes as add_settings_routes
+
     app = web.Application(
         middlewares=[error_middleware, guard_middleware], client_max_size=MAX_BODY_BYTES
     )
@@ -414,6 +417,7 @@ def create_app(bot: PuszekBot) -> web.Application:
     app.router.add_get("/auth/login", login)
     app.router.add_get("/auth/callback", callback)
     app.router.add_post("/auth/logout", logout)
+    add_settings_routes(app)
     static_dir = state.config.static_dir
     if static_dir.is_dir():
         app.router.add_get("/{tail:.*}", static_handler(static_dir))

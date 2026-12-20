@@ -44,6 +44,7 @@ bot/
   core/modlog.py    ModLog: posting to log channels
   core/http.py      shared HTTPS client with domain allowlist
   core/settings.py  runtime settings (/config) stored in core_settings
+  core/administration.py  changing settings and module states, shared by /config, /module and the panel
   core/modules.py   module enable/disable state (core_module_state)
   core/models.py    core tables
   core/logging.py   logging setup with secret redaction
