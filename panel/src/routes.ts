@@ -7,6 +7,8 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { CasesPage } from "./pages/CasesPage";
 import { LogsPage } from "./pages/LogsPage";
 import { StatsPage } from "./pages/StatsPage";
+import { AnnouncementsPage } from "./pages/AnnouncementsPage";
+import { EventsPage } from "./pages/EventsPage";
 
 export interface PanelRoute {
   path: string;
@@ -25,6 +27,9 @@ export const PANEL_ROUTES: readonly PanelRoute[] = [
   { path: "cases", label: "Cases", level: "moderator", Page: CasesPage },
   { path: "logs", label: "Logs", level: "moderator", Page: LogsPage },
   { path: "stats", label: "Statistics", level: "moderator", Page: StatsPage },
+  // Events and announcements
+  { path: "events", label: "Events", level: "moderator", Page: EventsPage },
+  { path: "announcements", label: "Announcements", level: "admin", Page: AnnouncementsPage },
 ];
 
 export function routesFor(routes: readonly PanelRoute[], level: Level): PanelRoute[] {

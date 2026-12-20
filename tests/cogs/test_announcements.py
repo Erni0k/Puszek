@@ -16,6 +16,7 @@ from bot.cogs.announcements.cog import Announcements, Draft, build_poll_view
 from bot.cogs.announcements.logic import (
     announcement_mentions,
     bar,
+    clean_text,
     parse_poll_custom_id,
     parse_poll_options,
     percent,
@@ -430,3 +431,50 @@ async def test_closing_early_moves_the_end(setup) -> None:
     setup.clock.now = NOW + timedelta(minutes=5)
     await setup.cog.close_poll(poll.id)
     assert setup.partial.edit.await_args.kwargs["embed"].timestamp == setup.clock.now
+
+
+# --- service -----------------------------------------------------------------------------
+
+
+def test_clean_text_limits() -> None:
+    assert clean_text("  ", " Hi ") == (None, "Hi")
+    assert clean_text(" T ", "x" * 4000) == ("T", "x" * 4000)
+    with pytest.raises(UserFacingError, match="empty"):
+        clean_text(None, "  ")
+    with pytest.raises(UserFacingError, match="4000"):
+        clean_text(None, "x" * 4001)
+    with pytest.raises(UserFacingError, match="256"):
+        clean_text("x" * 257, "Hi")
+
+
+def test_parse_send_at_uses_the_zone(setup) -> None:
+    # 2026-12-07 18:00 in Warsaw is 17:00 UTC.
+    assert setup.cog.service.parse_send_at("2026-12-07 18:00") == NOW + timedelta(hours=5)
+    with pytest.raises(UserFacingError, match="minute"):
+        setup.cog.service.parse_send_at("2026-12-07 13:00")
+
+
+async def test_preview_matches_the_posted_message(setup) -> None:
+    draft = Draft(
+        author_id=5,
+        channel_id=CHANNEL_ID,
+        role_id=ROLE_ID,
+        send_at=None,
+        title="*T* @everyone",
+        content="Hi **all**",
+    )
+    preview = setup.cog.service.preview(setup.guild, draft)
+    await setup.cog.service.submit(setup.guild, admin_interaction(setup).user, draft)
+    sent = setup.channel.send.await_args.kwargs
+    assert sent["content"] == preview.content
+    assert sent["embed"].to_dict() == preview.embed.to_dict()
+    assert sent["allowed_mentions"].to_dict() == preview.allowed_mentions.to_dict()
+
+
+async def test_service_cancel_returns_the_row(setup) -> None:
+    await schedule(setup, NOW + timedelta(hours=1))
+    (row,) = await scheduled_rows(setup.db)
+    assert [r.id for r in await setup.cog.service.pending()] == [row.id]
+    cancelled = await setup.cog.service.cancel(row.id)
+    assert (cancelled.id, cancelled.content) == (row.id, "Later")
+    assert await setup.cog.service.pending() == []

@@ -32,7 +32,7 @@ from bot.cogs.panel.schemas import (
 )
 from bot.cogs.panel.sessions import ActiveSession, SessionStore
 from bot.core.cooldowns import CooldownBucket
-from bot.core.errors import report_error
+from bot.core.errors import UserFacingError, report_error
 from bot.core.modules import PROTECTED_MODULES, module_of
 from bot.core.permissions import StaffLevel, staff_level
 
@@ -217,6 +217,8 @@ async def error_middleware(request: web.Request, handler: Handler) -> web.Stream
         if error.end_session:
             clear_cookie(response, SESSION_COOKIE)
         return response
+    except UserFacingError as error:
+        return json_response(ErrorResponse(error=str(error)), 400)
     except web.HTTPException as error:
         if error.status < 400:
             raise
@@ -403,6 +405,7 @@ def static_handler(root: Path) -> Handler:
 
 def create_app(bot: PuszekBot) -> web.Application:
     # Route modules import this one, so they are imported here.
+    from bot.cogs.panel import routes_events
     from bot.cogs.panel.routes_moderation import add_moderation_routes
     from bot.cogs.panel.routes_settings import add_routes as add_settings_routes
 
@@ -420,6 +423,7 @@ def create_app(bot: PuszekBot) -> web.Application:
     app.router.add_post("/auth/logout", logout)
     add_settings_routes(app)
     add_moderation_routes(app)
+    routes_events.add_routes(app.router)
     static_dir = state.config.static_dir
     if static_dir.is_dir():
         app.router.add_get("/{tail:.*}", static_handler(static_dir))

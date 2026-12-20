@@ -13,6 +13,8 @@ from bot.core.errors import UserFacingError
 from bot.utils.embeds import FIELD_VALUE_LIMIT, Colour, Trusted, escape_user_text, make_embed
 from bot.utils.time import as_utc, discord_timestamp
 
+MAX_TITLE_LENGTH = 256
+MAX_CONTENT_LENGTH = 4000
 MIN_SCHEDULE_AHEAD = timedelta(minutes=1)
 MAX_SCHEDULE_AHEAD = timedelta(days=365)
 
@@ -56,6 +58,19 @@ def ping_warning(role: discord.Role, bot_can_mention_everyone: bool) -> str | No
             "'Allow anyone to @mention this role' in the role settings."
         )
     return None
+
+
+def clean_text(title: str | None, content: str) -> tuple[str | None, str]:
+    """Stripped title (``None`` if empty) and content, within the modal's limits."""
+    title = (title or "").strip() or None
+    content = content.strip()
+    if not content:
+        raise UserFacingError("The announcement cannot be empty.")
+    if title is not None and len(title) > MAX_TITLE_LENGTH:
+        raise UserFacingError(f"The title can have at most {MAX_TITLE_LENGTH} characters.")
+    if len(content) > MAX_CONTENT_LENGTH:
+        raise UserFacingError(f"The content can have at most {MAX_CONTENT_LENGTH} characters.")
+    return title, content
 
 
 def validate_schedule(send_at: datetime, now: datetime) -> None:

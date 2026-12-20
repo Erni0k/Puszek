@@ -287,3 +287,52 @@ A case has `id`, `action`, `user_id`, `user_name`, `moderator_id`, `moderator_na
 `edited_at`. A log event has `id`, `kind`, `log_channel`, `channel_id`, `subject_id`,
 `actor_id`, `content` and `created_at`. A changed reason that breaks the rules above gives 403
 with the reason, the same text as the command.
+
+## Events and announcements
+
+The **Events** and **Announcements** pages do what the `/event` and `/announce` commands do.
+They use the same code as the commands, so the checks and limits are the same.
+
+- **Levels.** Each route needs the level of its command: moderator for the event list,
+  creating and cancelling events; admin for the attendance list and for announcements. The
+  panel reads the levels from the commands' `require_staff` checks.
+- **Module state.** While `events` or `announcements` is disabled, its routes answer 503.
+- **Time zone.** Times in requests are local times in the `timezone` from `config.yaml`,
+  for example `2026-12-10T18:00` or `2026-12-10 18:00`. The default zone is `Europe/Warsaw`.
+  The form shows the zone next to each time field. Answers carry each time twice: in UTC, as
+  `start_at`, and as local text, as `start_local`.
+- **Mentions.** An announcement can ping one role and nothing else: no `@everyone`, no users.
+  The panel offers every role except `@everyone`. The bot and the person sending must both be
+  able to post in the channel.
+- **Preview.** `dry_run: true` returns the message without sending it. The preview shows the
+  message text and the embed text exactly as the bot sends them, as plain text. Markdown and
+  mentions are not rendered. Changing the form hides the preview, so a new preview is needed
+  before sending.
+- **Changes.** Creating and cancelling events, and posting, scheduling and cancelling
+  announcements go to `panel_audit` and `channels.mod_log`.
+- **Errors.** A refused request answers 400 with the same message the command would show.
+  Invalid fields name the field but never repeat its value.
+
+| Route | Who | Body or answer |
+| --- | --- | --- |
+| `GET /api/events` | moderator | `timezone`, `events` (upcoming and running), `channels` (where you and the bot can post), `voice_channels` |
+| `POST /api/events` | moderator | `title`, `description`, `start`, `end` (full time or `HH:MM` on the start day), `location` or `voice_channel_id`, `channel_id` (empty: `channels.events`), `weekly`; answers the event |
+| `DELETE /api/events/{id}` | moderator | `event`, `notified` (members told by DM) |
+| `GET /api/events/{id}/attendance` | admin | `timezone`, `event`, `rows` with the CSV columns |
+| `GET /api/events/{id}/attendance?format=csv` | admin | the CSV file from `/event attendance export` |
+| `GET /api/announcements` | admin | `timezone`, `scheduled`, `channels`, `roles` |
+| `POST /api/announcements` | admin | `channel_id`, `role_id`, `title` (up to 256), `content` (up to 4000), `send_at` (empty: now), `dry_run`; answers `status` (`preview`, `posted` or `scheduled`), `preview`, `message_url`, `scheduled` |
+| `DELETE /api/announcements/{id}` | admin | the cancelled announcement |
+
+An event has `id`, `title`, `description`, `location`, `voice_channel_id`, `channel_id`,
+`start_at`, `end_at`, `start_local`, `end_local`, `weekly`, `status`, `signups` and
+`message_url`. The preview has `channel_id`, `channel_name`, `role_id`, `role_name`,
+`content`, `embed_title`, `embed_description`, `allowed_mentions`, `warning`, `send_at` and
+`send_at_local`. `content` is the message text, which holds only the role mention.
+`allowed_mentions` has `everyone`, `users` and `roles`.
+
+The attendance file and its JSON have the columns `user_id`, `name`, `signed_up`,
+`checked_in` and `checked_in_at`. `checked_in_at` is a local time. In the file, a name that starts with `=`, `+`,
+`-`, `@`, a tab or a carriage return gets a leading `'`, so spreadsheet apps do not run it as
+a formula. The **Download CSV** button is a plain link to the file: the session cookie goes
+with it.

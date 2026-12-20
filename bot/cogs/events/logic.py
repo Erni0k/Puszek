@@ -16,7 +16,14 @@ import discord
 from bot.cogs.events.models import EventStatus
 from bot.core.errors import UserFacingError
 from bot.utils.embeds import Colour, Trusted, escape_user_text, make_embed
-from bot.utils.time import add_local_days, as_utc, discord_timestamp, format_local
+from bot.utils.time import (
+    DateTimeError,
+    add_local_days,
+    as_utc,
+    discord_timestamp,
+    format_local,
+    parse_local_datetime,
+)
 
 if TYPE_CHECKING:
     from bot.cogs.events.models import ClubEvent, EventAttendance
@@ -51,6 +58,15 @@ def validate_times(start: datetime, end: datetime, now: datetime, *, weekly: boo
         raise UserFacingError("A weekly event must be shorter than a week.")
     if start - now > MAX_AHEAD:
         raise UserFacingError("The start can be at most a year from now.")
+
+
+def parse_event_times(start: str, end: str, tz: tzinfo) -> tuple[datetime, datetime]:
+    """Start and end in ``tz`` as UTC. ``end`` may be only ``HH:MM`` on the start day."""
+    try:
+        start_at = parse_local_datetime(start, tz)
+        return start_at, parse_local_datetime(end, tz, base=start_at)
+    except DateTimeError as exc:
+        raise UserFacingError(str(exc)) from None
 
 
 class Phase(enum.StrEnum):

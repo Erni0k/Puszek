@@ -83,8 +83,8 @@ def test_mentions_are_off_by_default() -> None:
 # Panel routes anyone may call. Everything else needs a logged-in session.
 PUBLIC_PANEL_ROUTES = {"/api/health"}
 PANEL_ORIGIN = "https://panel.example.ts.net"
-# Settings and modules (routes_settings.py).
-SETTINGS_PANEL_ROUTES = {
+# Routes that must be in the test, so a route module that stops registering is noticed.
+EXPECTED_PANEL_ROUTES = {
     ("GET", "/api/settings"),
     ("PUT", "/api/settings/{key}"),
     ("DELETE", "/api/settings/{key}"),
@@ -92,6 +92,19 @@ SETTINGS_PANEL_ROUTES = {
     ("GET", "/api/guild/roles"),
     ("GET", "/api/modules"),
     ("PUT", "/api/modules/{name}"),
+    ("GET", "/api/cases"),
+    ("GET", "/api/cases/{case_id}"),
+    ("PATCH", "/api/cases/{case_id}/reason"),
+    ("GET", "/api/members"),
+    ("GET", "/api/logs"),
+    ("GET", "/api/stats"),
+    ("GET", "/api/events"),
+    ("POST", "/api/events"),
+    ("DELETE", "/api/events/{event_id}"),
+    ("GET", "/api/events/{event_id}/attendance"),
+    ("GET", "/api/announcements"),
+    ("POST", "/api/announcements"),
+    ("DELETE", "/api/announcements/{announcement_id}"),
 }
 
 
@@ -110,7 +123,7 @@ async def test_panel_routes_need_a_login() -> None:
         if path not in PUBLIC_PANEL_ROUTES and not path.startswith("/auth/")
     ]
     assert len(protected) >= 2
-    assert set(protected) >= SETTINGS_PANEL_ROUTES
+    assert EXPECTED_PANEL_ROUTES <= set(protected)
     client = TestClient(TestServer(app), cookie_jar=aiohttp.DummyCookieJar())
     await client.start_server()
     try:
