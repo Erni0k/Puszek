@@ -4,6 +4,7 @@ import { App } from "./App";
 import { createApiClient } from "./api/client";
 import { fakeFetch, jsonResponse, makeMe, makeStatus } from "./test/fakes";
 import { renderWithClient } from "./test/render";
+import { PANEL_ROUTES } from "./routes";
 
 const HTML_NAME = '<img src=x onerror="alert(1)"><b>Mallory</b>';
 
@@ -94,6 +95,9 @@ describe("app", () => {
       "/api/status": () => jsonResponse(makeStatus()),
     });
     await screen.findByText("1.2.3");
-    expect(screen.getByRole("navigation").textContent).toBe("Status");
+    const moderatorPages = PANEL_ROUTES.filter((route) => route.level === "moderator");
+    expect(screen.getByRole("navigation").textContent).toBe(
+      moderatorPages.map((route) => route.label).join(""),
+    );
   });
 });

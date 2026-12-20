@@ -164,3 +164,137 @@ export function createApiClient({
     },
   };
 }
+
+// --- Cases, logs, members and stats. Types mirror bot/cogs/panel/schemas_moderation.py. ---
+
+export type CaseAction =
+  | "warn"
+  | "timeout"
+  | "untimeout"
+  | "kick"
+  | "ban"
+  | "unban"
+  | "softban"
+  | "note";
+
+export interface ModCase {
+  id: number;
+  action: CaseAction;
+  user_id: string;
+  user_name: string;
+  moderator_id: string;
+  moderator_name: string | null;
+  reason: string;
+  duration_seconds: number | null;
+  dm_sent: boolean | null;
+  automatic: boolean;
+  created_at: string;
+  edited_by: string | null;
+  edited_at: string | null;
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export type LogChannelName = "message_log" | "member_log" | "server_log" | "mod_log";
+
+export interface LogEvent {
+  id: number;
+  kind: string;
+  log_channel: LogChannelName;
+  channel_id: string | null;
+  subject_id: string | null;
+  actor_id: string | null;
+  content: string;
+  created_at: string;
+}
+
+export interface LogPage extends Page<LogEvent> {
+  /** The log channels the user can see on Discord; only their events are listed. */
+  channels: LogChannelName[];
+}
+
+export interface MemberMatch {
+  id: string;
+  name: string;
+  display_name: string;
+  avatar: string;
+}
+
+export interface WeekStats {
+  start: string;
+  cases: Partial<Record<CaseAction, number>>;
+  joins: number;
+  leaves: number;
+  rules_accepted: number;
+  check_ins: number;
+}
+
+export interface Stats {
+  days: number;
+  since: string;
+  until: string;
+  cases: Partial<Record<CaseAction, number>>;
+  joins: number;
+  leaves: number;
+  rules_accepted: number;
+  events: { held: number; cancelled: number; signups: number; check_ins: number };
+  weeks: WeekStats[];
+}
+
+interface PageQuery {
+  page?: number;
+  page_size?: number;
+  /** ISO 8601, inclusive. */
+  since?: string | undefined;
+  /** ISO 8601, exclusive. */
+  until?: string | undefined;
+}
+
+export interface CaseQuery extends PageQuery {
+  user_id?: string;
+  moderator_id?: string;
+  /** Empty for all types. */
+  action?: CaseAction | "";
+}
+
+export interface LogQuery extends PageQuery {
+  kind?: string;
+  /** Empty for all channels. */
+  log_channel?: LogChannelName | "";
+  subject_id?: string;
+  actor_id?: string;
+  text?: string;
+}
+
+/** `path` with the non-empty values of `query` as parameters. */
+export function withQuery(path: string, query: object): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
+  }
+  const text = params.toString();
+  return text ? `${path}?${text}` : path;
+}
+
+export const fetchCases = (client: ApiClient, query: CaseQuery) =>
+  client.get<Page<ModCase>>(withQuery("/api/cases", query));
+
+export const fetchCase = (client: ApiClient, id: number) =>
+  client.get<ModCase>(`/api/cases/${id}`);
+
+export const editCaseReason = (client: ApiClient, id: number, reason: string) =>
+  client.patch<ModCase>(`/api/cases/${id}/reason`, { reason });
+
+export const searchMembers = (client: ApiClient, query: string) =>
+  client.get<{ members: MemberMatch[] }>(withQuery("/api/members", { query }));
+
+export const fetchLogs = (client: ApiClient, query: LogQuery) =>
+  client.get<LogPage>(withQuery("/api/logs", query));
+
+export const fetchStats = (client: ApiClient, days: number) =>
+  client.get<Stats>(withQuery("/api/stats", { days }));

@@ -414,6 +414,9 @@ def create_app(bot: PuszekBot) -> web.Application:
     app.router.add_get("/auth/login", login)
     app.router.add_get("/auth/callback", callback)
     app.router.add_post("/auth/logout", logout)
+    from bot.cogs.panel.routes_moderation import add_moderation_routes  # it imports this module
+
+    add_moderation_routes(app)
     static_dir = state.config.static_dir
     if static_dir.is_dir():
         app.router.add_get("/{tail:.*}", static_handler(static_dir))

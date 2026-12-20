@@ -184,3 +184,67 @@ local login:
 
 Before a commit, run `npm run lint`, `npm run typecheck`, `npm run test` and
 `npm run build`. CI runs the same commands and `npm audit --audit-level=high`.
+
+## Cases, logs and statistics
+
+Moderators and the board can browse cases and logs and see statistics in the panel. Punishments
+are still given only with commands on Discord. The only change the panel makes to a case is a
+new reason.
+
+### Pages
+
+- **Cases.** A list of moderation cases, newest first, with filters for the person, the
+  moderator, the type and a date range. **Find a member** searches the members the bot knows
+  by name or ID and fills in the person. Click a case number to see the case and change its
+  reason.
+- **Logs.** Stored log events with filters for the log channel, the kind, the person, who did
+  it, a date range and text in the event. A kind is an event name such as `message_delete`.
+- **Statistics.** Totals for the last 7, 30, 90 or 365 days and charts by week.
+
+### Changing a reason
+
+The rules are the same as for `/case edit`. A moderator cannot change a case about themselves
+or about someone whose highest role is not below theirs. A reason can have up to 500
+characters, a note up to 1000. The moderation module must be enabled. The bot posts the
+change to `channels.mod_log` twice: once as the case edit, once as a panel change. The panel
+change is also stored in `panel_audit`.
+
+### Which logs you see
+
+The panel lists events only from the log channels you can view on Discord. If you cannot open
+`#server-log` on the server, you do not see its events in the panel either. Events from a log
+channel that is not set in the config are hidden from everyone.
+
+### Statistics
+
+The statistics hold counts only, never names or IDs:
+
+- cases by type, in total and by week,
+- joins and leaves, from the `member_join` and `member_leave` log events. They reach back only
+  as far as `logging.retention_days`,
+- rule acceptances from onboarding,
+- events that took place or were cancelled, with their sign-ups and check-ins.
+
+Weeks are counted back from now, so the last bar is always the last seven days.
+
+### API
+
+All routes need the moderator level. Lists take `page`, which starts at 1, and `page_size`,
+from 1 to 100 with 25 as the default. Dates are ISO 8601: `since` is inclusive, `until` is exclusive and a date without
+a time zone is UTC. An unknown or invalid parameter gives 400 with the names of the wrong
+fields.
+
+| Route | Parameters | Answer |
+| --- | --- | --- |
+| `GET /api/cases` | `user_id`, `moderator_id`, `action`, `since`, `until`, `page`, `page_size` | `items`, `total`, `page`, `page_size` |
+| `GET /api/cases/{id}` | | one case |
+| `PATCH /api/cases/{id}/reason` | body `{"reason": "..."}` | the changed case |
+| `GET /api/members` | `query` (1 to 100 characters) | `members`: up to 20 with `id`, `name`, `display_name`, `avatar` |
+| `GET /api/logs` | `log_channel`, `kind`, `subject_id`, `actor_id`, `text`, `since`, `until`, `page`, `page_size` | `items`, `total`, `page`, `page_size`, `channels` (the log channels you can see) |
+| `GET /api/stats` | `days` (1 to 365, default 30) | `cases`, `joins`, `leaves`, `rules_accepted`, `events` (`held`, `cancelled`, `signups`, `check_ins`) and `weeks` |
+
+A case has `id`, `action`, `user_id`, `user_name`, `moderator_id`, `moderator_name`,
+`reason`, `duration_seconds`, `dm_sent`, `automatic`, `created_at`, `edited_by` and
+`edited_at`. A log event has `id`, `kind`, `log_channel`, `channel_id`, `subject_id`,
+`actor_id`, `content` and `created_at`. A changed reason that breaks the rules above gives 403
+with the reason, the same text as the command.
