@@ -123,6 +123,12 @@ def _post_channels(guild: discord.Guild, actor: discord.Member) -> list[ChannelO
     ]
 
 
+def _voice_channels(guild: discord.Guild, actor: discord.Member) -> list[VoiceLike]:
+    """Voice and stage channels ``actor`` can see, as the command's channel picker shows."""
+    channels: list[VoiceLike] = [*guild.voice_channels, *guild.stage_channels]
+    return [channel for channel in channels if channel.permissions_for(actor).view_channel]
+
+
 def _local(value: datetime, tz: ZoneInfo) -> str:
     return format_local(as_utc(value), tz)
 
@@ -167,7 +173,7 @@ async def list_events(request: web.Request) -> web.StreamResponse:
     service = _events(request)
     guild, actor = _guild(service.bot), request[USER].member
     tz = service.tz
-    voice = [*guild.voice_channels, *guild.stage_channels]
+    voice = _voice_channels(guild, actor)
     return json_response(
         EventList(
             timezone=str(tz),
@@ -187,7 +193,10 @@ async def create_event(request: web.Request) -> web.StreamResponse:
     voice_channel = None
     if body.voice_channel_id is not None:
         voice_channel = guild.get_channel(int(body.voice_channel_id))
-        if not isinstance(voice_channel, VoiceLike):
+        if (
+            not isinstance(voice_channel, VoiceLike)
+            or not voice_channel.permissions_for(actor).view_channel
+        ):
             raise UserFacingError("Pick a voice or stage channel on this server.")
     announce_in = None
     if body.channel_id is not None:

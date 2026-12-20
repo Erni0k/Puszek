@@ -66,6 +66,7 @@ class EventsGuild(FakeGuild):
         text.get_partial_message.return_value.edit = AsyncMock()
         voice = MagicMock(spec=discord.VoiceChannel)
         voice.id, voice.name, voice.guild = VOICE_ID, "Lounge", self
+        voice.permissions_for.return_value = discord.Permissions.all()
         self.text, self.voice = text, voice
         self.text_channels, self.voice_channels, self.stage_channels = [text], [voice], []
         self.channels = {TEXT_ID: text, VOICE_ID: voice}
@@ -287,6 +288,17 @@ async def test_create_event_refuses_bad_input(client, bot, db, change, message) 
     async with db() as session:
         assert (await session.scalars(select(ClubEvent))).all() == []
     assert await audit_actions(db) == []
+
+
+async def test_voice_channels_the_moderator_cannot_see_are_hidden(client, bot, db) -> None:
+    bot.guild.voice.permissions_for.return_value = discord.Permissions.none()
+    mod = await caller(client, bot, MOD_ID)
+    assert (await (await mod.get("/api/events")).json())["voice_channels"] == []
+    body = {**NEW_EVENT, "voice_channel_id": str(VOICE_ID), "location": None}
+    response = await mod.send("POST", "/api/events", body)
+    assert response.status == 400
+    assert (await response.json())["error"].startswith("Pick a voice or stage channel")
+    bot.guild.create_scheduled_event.assert_not_awaited()
 
 
 async def test_create_event_needs_the_csrf_token(client, bot) -> None:
