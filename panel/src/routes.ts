@@ -2,6 +2,8 @@ import type { ComponentType } from "react";
 import type { Level } from "./api/client";
 import { hasLevel } from "./levels";
 import { StatusPage } from "./pages/StatusPage";
+import { ModulesPage } from "./pages/ModulesPage";
+import { SettingsPage } from "./pages/SettingsPage";
 
 export interface PanelRoute {
   path: string;
@@ -13,6 +15,9 @@ export interface PanelRoute {
 /** Pages behind the login, in menu order. The first one is the start page. */
 export const PANEL_ROUTES: readonly PanelRoute[] = [
   { path: "status", label: "Status", level: "moderator", Page: StatusPage },
+  // Settings and modules
+  { path: "settings", label: "Settings", level: "moderator", Page: SettingsPage },
+  { path: "modules", label: "Modules", level: "moderator", Page: ModulesPage },
 ];
 
 export function routesFor(routes: readonly PanelRoute[], level: Level): PanelRoute[] {

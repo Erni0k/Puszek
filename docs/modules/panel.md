@@ -184,3 +184,39 @@ local login:
 
 Before a commit, run `npm run lint`, `npm run typecheck`, `npm run test` and
 `npm run build`. CI runs the same commands and `npm audit --audit-level=high`.
+
+## Settings and modules
+
+The panel can do what `/config` and `/module` do. Both use the same code in
+`bot/core/administration.py`, so a value the command refuses is refused in the panel too.
+Moderators see everything read only. The board can change it.
+
+| Route | Who | Body | Answer |
+| --- | --- | --- | --- |
+| `GET /api/settings` | moderator | | `settings`: `key`, `section`, `type` (`channel`, `role`, `int`, `text`), `description`, `value`, `default`, `changed`, `nullable`, `minimum`, `maximum`, `max_length` |
+| `PUT /api/settings/{key}` | admin | `value`, `previous` | the setting, as in the list |
+| `DELETE /api/settings/{key}` | admin | `previous` | the setting after the reset to the `config.yaml` value |
+| `GET /api/guild/channels` | moderator | | `channels`: `id`, `name`, `category`, `bot_can_post` |
+| `GET /api/guild/roles` | moderator | | `roles`: `id`, `name`, `color`, `problem` |
+| `GET /api/modules` | moderator | | `modules`: `name`, `enabled`, `protected` |
+| `PUT /api/modules/{name}` | admin | `enabled` | `module`, `synced`, `message` |
+
+- **Values.** Channel and role values are ID strings, numbers are numbers and text is text.
+  `null` clears a channel or role.
+- **Conflicts.** `previous` is the value the change is based on. If someone changed the
+  setting since then, the answer is 409 and nothing changes. Load the settings again and
+  retry.
+- **Checks.** Channels must be text channels where the bot can view, send messages and embed
+  links. Roles go through the same check as `/config`: no staff roles, no roles with
+  elevated permissions and nothing at or above your highest role or the bot's. `problem` in
+  `/api/guild/roles` says why a role cannot be used, or is `null`.
+- **Modules.** `admin`, `system` and `panel` cannot be turned off from the panel. If Discord
+  does not take the new command list, the state is still saved, `synced` is `false` and
+  `message` says so. Save again to retry.
+- **Log.** Every change goes to `panel_audit` and `channels.mod_log` with the value before
+  and after. Text longer than 300 characters is cut in the log.
+
+The **Settings** page groups the settings by section. Channels and roles are chosen from a
+list, numbers and text are typed in. The page greys out choices the bot would refuse and
+shows the reason. The **Modules** page has a switch for each module and asks before it changes
+anything.

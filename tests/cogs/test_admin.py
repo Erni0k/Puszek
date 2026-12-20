@@ -6,14 +6,9 @@ from unittest.mock import AsyncMock, MagicMock
 import discord
 import pytest
 
-from bot.cogs.admin.cog import (
-    Admin,
-    ConfigGroup,
-    format_value,
-    resolve_value,
-    setting_choices,
-)
+from bot.cogs.admin.cog import Admin, ConfigGroup, format_value, setting_choices
 from bot.config import BotConfig
+from bot.core.administration import resolve_value
 from bot.core.errors import UserFacingError
 from bot.core.permissions import StaffCheck, StaffLevel, staff_checks
 from bot.core.settings import SPECS, SettingError
