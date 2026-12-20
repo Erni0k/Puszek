@@ -211,8 +211,9 @@ change is also stored in `panel_audit`.
 
 ### Which logs you see
 
-The panel lists events only from the log channels you can view on Discord. If you cannot open
-`#server-log` on the server, you do not see its events in the panel either. Events from a log
+The panel lists events only from the log channels whose history you can read on Discord
+(**View Channel** and **Read Message History**). If you cannot open `#server-log` on the
+server, you do not see its events in the panel either. Events from a log
 channel that is not set in the config are hidden from everyone.
 
 ### Statistics
@@ -220,8 +221,9 @@ channel that is not set in the config are hidden from everyone.
 The statistics hold counts only, never names or IDs:
 
 - cases by type, in total and by week,
-- joins and leaves, from the `member_join` and `member_leave` log events. They reach back only
-  as far as `logging.retention_days`,
+- joins and leaves, from the `member_join` and `member_leave` events of the member log. They
+  reach back only as far as `logging.retention_days`. Someone who cannot read the member log
+  on Discord gets `null` instead and the panel hides them,
 - rule acceptances from onboarding,
 - events that took place or were cancelled, with their sign-ups and check-ins.
 

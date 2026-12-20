@@ -84,11 +84,15 @@ class FakeGuild:
 
 
 class FakeChannel:
-    def __init__(self, viewers: set[int]) -> None:
+    def __init__(self, viewers: set[int], history: set[int] | None = None) -> None:
         self.viewers = viewers
+        self.history = viewers if history is None else history
 
     def permissions_for(self, member: discord.Member) -> SimpleNamespace:
-        return SimpleNamespace(view_channel=member.id in self.viewers)
+        return SimpleNamespace(
+            view_channel=member.id in self.viewers,
+            read_message_history=member.id in self.history,
+        )
 
 
 class FakeBot(BaseFakeBot):
@@ -407,6 +411,10 @@ async def test_log_filters(client, bot, db) -> None:  # noqa: F811
 # Stats
 
 
+def member_event(kind: str, created_at: datetime) -> LogEvent:
+    return log_event(kind=kind, log_channel=LogChannel.MEMBER.value, created_at=created_at)
+
+
 async def test_stats_count_by_type_and_week(bot, db) -> None:  # noqa: F811
     event = ClubEvent(
         guild_id=GUILD_ID,
@@ -436,9 +444,10 @@ async def test_stats_count_by_type_and_week(bot, db) -> None:  # noqa: F811
         make_case(action="ban", created_at=NOW - timedelta(days=9)),
         make_case(action="ban", created_at=NOW - timedelta(days=40)),  # outside the window
         make_case(guild_id=GUILD_ID + 1),
-        log_event(kind="member_join", created_at=NOW - timedelta(days=1)),
-        log_event(kind="member_join", created_at=NOW - timedelta(days=8)),
-        log_event(kind="member_leave", created_at=NOW - timedelta(days=8)),
+        member_event("member_join", NOW - timedelta(days=1)),
+        member_event("member_join", NOW - timedelta(days=8)),
+        member_event("member_leave", NOW - timedelta(days=8)),
+        log_event(kind="member_join"),  # not from the member log
         OnboardingMember(guild_id=GUILD_ID, user_id=1, accepted_at=NOW - timedelta(days=15)),
         OnboardingMember(guild_id=GUILD_ID, user_id=2, accepted_at=None),
         EventSignup(event_id=event.id, user_id=1),
@@ -459,6 +468,27 @@ async def test_stats_count_by_type_and_week(bot, db) -> None:  # noqa: F811
     assert (newest.cases, newest.joins, newest.check_ins) == ({"warn": 2}, 1, 1)
     assert (previous.cases, previous.joins, previous.leaves) == ({"ban": 1}, 1, 1)
     assert older.rules_accepted == 1
+
+
+async def test_stats_hide_member_counts_without_the_member_log(client, bot, db) -> None:  # noqa: F811
+    await add_rows(db, member_event("member_join", NOW - timedelta(days=1)))
+    status, body = await get_json(client, bot, "/api/stats", days="7")
+    assert (status, body["joins"], body["weeks"][0]["joins"]) == (200, 1, 1)
+    bot.channels[LogChannel.MEMBER] = FakeChannel({ADMIN_ID})
+    status, body = await get_json(client, bot, "/api/stats", days="7")
+    assert status == 200
+    assert (body["joins"], body["leaves"]) == (None, None)
+    assert (body["weeks"][0]["joins"], body["weeks"][0]["leaves"]) == (None, None)
+
+
+async def test_logs_need_the_channel_history(client, bot, db) -> None:  # noqa: F811
+    await add_rows(db, log_event())
+    bot.channels[LogChannel.MESSAGE] = FakeChannel({MOD_ID, ADMIN_ID}, history={ADMIN_ID})
+    status, body = await get_json(client, bot, "/api/logs")
+    assert (status, body["total"]) == (200, 0)
+    assert "message_log" not in body["channels"]
+    status, body = await get_json(client, bot, "/api/logs", ADMIN_ID)
+    assert body["total"] == 1
 
 
 async def test_stats_route(client, bot) -> None:

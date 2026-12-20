@@ -268,11 +268,14 @@ async def search_members(request: web.Request) -> web.StreamResponse:
 
 
 def visible_log_channels(bot: PuszekBot, member: discord.Member) -> list[str]:
-    """Log channels whose Discord channel ``member`` can view. Unset channels are hidden."""
+    """Log channels whose history ``member`` can read on Discord. Unset channels are hidden."""
     visible = []
     for kind in STORED_LOG_CHANNELS:
         channel = bot.modlog.channel_for(kind)
-        if channel is not None and channel.permissions_for(member).view_channel:
+        if channel is None:
+            continue
+        permissions = channel.permissions_for(member)
+        if permissions.view_channel and permissions.read_message_history:
             visible.append(kind.value)
     return visible
 
@@ -357,8 +360,13 @@ async def _counts_by_week(
     return {(index, key): count for index, key, count in rows}
 
 
-async def collect_stats(bot: PuszekBot, days: int, now: datetime) -> StatsResponse:
-    """Counts only: per case type, joins and leaves, rule acceptances, events, by week."""
+async def collect_stats(
+    bot: PuszekBot, days: int, now: datetime, *, member_log: bool = True
+) -> StatsResponse:
+    """Counts only: per case type, joins and leaves, rule acceptances, events, by week.
+
+    Joins and leaves come from the member log; without ``member_log`` they are ``None``.
+    """
     since = now - timedelta(days=days)
     guild_id = bot.home_guild_id
     week_count = -(-days // 7)
@@ -377,13 +385,18 @@ async def collect_stats(bot: PuszekBot, days: int, now: datetime) -> StatsRespon
         cases = await _counts_by_week(
             session, ModCase.created_at, now, *case_range, group=ModCase.action
         )
-        members = await _counts_by_week(
-            session,
-            LogEvent.created_at,
-            now,
-            *log_range,
-            LogEvent.kind.in_((JOIN_KIND, LEAVE_KIND)),
-            group=LogEvent.kind,
+        members = (
+            await _counts_by_week(
+                session,
+                LogEvent.created_at,
+                now,
+                *log_range,
+                LogEvent.log_channel == LogChannel.MEMBER.value,
+                LogEvent.kind.in_((JOIN_KIND, LEAVE_KIND)),
+                group=LogEvent.kind,
+            )
+            if member_log
+            else {}
         )
         accepted = await _counts_by_week(session, OnboardingMember.accepted_at, now, *accept_range)
         check_ins = await _counts_by_week(
@@ -412,6 +425,9 @@ async def collect_stats(bot: PuszekBot, days: int, now: datetime) -> StatsRespon
     def total(counts: dict[tuple[int, Any], int], key: Any = None) -> int:
         return sum(count for (_, group), count in counts.items() if group == key)
 
+    def member_count(week: int, kind: str) -> int | None:
+        return members.get((week, kind), 0) if member_log else None
+
     case_totals: dict[str, int] = {}
     cases_by_week: dict[int, dict[str, int]] = {}
     for (week, action), count in sorted(cases.items(), key=lambda item: item[0][1]):
@@ -421,8 +437,8 @@ async def collect_stats(bot: PuszekBot, days: int, now: datetime) -> StatsRespon
         WeekStats(
             start=max(since, now - timedelta(days=7 * (index + 1))),
             cases=cases_by_week.get(index, {}),
-            joins=members.get((index, JOIN_KIND), 0),
-            leaves=members.get((index, LEAVE_KIND), 0),
+            joins=member_count(index, JOIN_KIND),
+            leaves=member_count(index, LEAVE_KIND),
             rules_accepted=accepted.get((index, None), 0),
             check_ins=check_ins.get((index, None), 0),
         )
@@ -433,8 +449,8 @@ async def collect_stats(bot: PuszekBot, days: int, now: datetime) -> StatsRespon
         since=since,
         until=now,
         cases=case_totals,
-        joins=total(members, JOIN_KIND),
-        leaves=total(members, LEAVE_KIND),
+        joins=total(members, JOIN_KIND) if member_log else None,
+        leaves=total(members, LEAVE_KIND) if member_log else None,
         rules_accepted=total(accepted),
         events=EventStats(
             held=sum(statuses.get(status, 0) for status in HELD_EVENT_STATUSES),
@@ -450,7 +466,10 @@ async def collect_stats(bot: PuszekBot, days: int, now: datetime) -> StatsRespon
 async def stats(request: web.Request) -> web.StreamResponse:
     query = parse(StatsQuery, request.query)
     bot = request.app[PANEL].bot
-    return json_response(await collect_stats(bot, query.days, discord.utils.utcnow()))
+    member_log = LogChannel.MEMBER.value in visible_log_channels(bot, request[USER].member)
+    return json_response(
+        await collect_stats(bot, query.days, discord.utils.utcnow(), member_log=member_log)
+    )
 
 
 def add_moderation_routes(app: web.Application) -> None:

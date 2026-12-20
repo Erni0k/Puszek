@@ -131,8 +131,9 @@ class MembersResponse(_Response):
 class WeekStats(_Response):
     start: UtcDatetime
     cases: dict[str, int]
-    joins: int
-    leaves: int
+    # None when the person cannot read the member log on Discord.
+    joins: int | None
+    leaves: int | None
     rules_accepted: int
     check_ins: int
 
@@ -149,8 +150,9 @@ class StatsResponse(_Response):
     since: UtcDatetime
     until: UtcDatetime
     cases: dict[str, int]
-    joins: int
-    leaves: int
+    # None when the person cannot read the member log on Discord.
+    joins: int | None
+    leaves: int | None
     rules_accepted: int
     events: EventStats
     weeks: list[WeekStats]

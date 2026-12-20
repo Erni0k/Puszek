@@ -228,8 +228,9 @@ export interface MemberMatch {
 export interface WeekStats {
   start: string;
   cases: Partial<Record<CaseAction, number>>;
-  joins: number;
-  leaves: number;
+  /** Null when the user cannot read the member log on Discord. */
+  joins: number | null;
+  leaves: number | null;
   rules_accepted: number;
   check_ins: number;
 }
@@ -239,8 +240,9 @@ export interface Stats {
   since: string;
   until: string;
   cases: Partial<Record<CaseAction, number>>;
-  joins: number;
-  leaves: number;
+  /** Null when the user cannot read the member log on Discord. */
+  joins: number | null;
+  leaves: number | null;
   rules_accepted: number;
   events: { held: number; cancelled: number; signups: number; check_ins: number };
   weeks: WeekStats[];
