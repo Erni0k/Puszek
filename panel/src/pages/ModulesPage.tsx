@@ -27,7 +27,8 @@ export function ModulesPage() {
 
 interface Notice {
   text: string;
-  warning: boolean;
+  // Set when Discord kept the old command list: sending the same state retries the sync.
+  retry: ModuleStatus | null;
 }
 
 function ModulesView({ initial, readOnly }: { initial: ModuleStatus[]; readOnly: boolean }) {
@@ -38,16 +39,16 @@ function ModulesView({ initial, readOnly }: { initial: ModuleStatus[]; readOnly:
   const [error, setError] = useState<ApiError | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  async function toggle(module: ModuleStatus) {
+  async function update(module: ModuleStatus, enabled: boolean) {
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const answer = await client.updateModule(module.name, !module.enabled);
+      const answer = await client.updateModule(module.name, enabled);
       setModules((current) =>
         current.map((item) => (item.name === answer.module.name ? answer.module : item)),
       );
-      setNotice({ text: answer.message, warning: !answer.synced });
+      setNotice({ text: answer.message, retry: answer.synced ? null : answer.module });
     } catch (caught) {
       if (!(caught instanceof ApiError)) throw caught;
       setError(caught);
@@ -57,14 +58,28 @@ function ModulesView({ initial, readOnly }: { initial: ModuleStatus[]; readOnly:
     }
   }
 
+  const retry = notice?.retry ?? null;
   return (
     <>
       {notice && (
         <p
-          className={notice.warning ? "notice notice-error" : "notice"}
-          role={notice.warning ? "alert" : "status"}
+          className={retry ? "notice notice-error" : "notice"}
+          role={retry ? "alert" : "status"}
         >
           {notice.text}
+          {retry && (
+            <>
+              {" "}
+              <button
+                type="button"
+                className="button"
+                disabled={busy}
+                onClick={() => void update(retry, retry.enabled)}
+              >
+                Retry
+              </button>
+            </>
+          )}
         </p>
       )}
       {error && <ErrorMessage error={error} />}
@@ -90,7 +105,7 @@ function ModulesView({ initial, readOnly }: { initial: ModuleStatus[]; readOnly:
                       type="button"
                       className="button button-primary"
                       disabled={busy}
-                      onClick={() => void toggle(module)}
+                      onClick={() => void update(module, !module.enabled)}
                     >
                       Confirm
                     </button>{" "}

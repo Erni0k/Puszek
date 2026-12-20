@@ -212,7 +212,8 @@ Moderators see everything read only. The board can change it.
   `/api/guild/roles` says why a role cannot be used, or is `null`.
 - **Modules.** `admin`, `system` and `panel` cannot be turned off from the panel. If Discord
   does not take the new command list, the state is still saved, `synced` is `false` and
-  `message` says so. Save again to retry.
+  `message` says so. Sending the same state again retries the update (the Modules page shows a
+  **Retry** button for it).
 - **Log.** Every change goes to `panel_audit` and `channels.mod_log` with the value before
   and after. Text longer than 300 characters is cut in the log.
 

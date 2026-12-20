@@ -52,8 +52,10 @@ if TYPE_CHECKING:
 # The panel cannot turn itself off: nobody could turn it back on from the panel.
 PANEL_PROTECTED_MODULES = PROTECTED_MODULES | {MODULE}
 AUDIT_TEXT_LIMIT = 300
+# The longest ID /config accepts (bot.core.settings).
+MAX_ID_DIGITS = 21
 SYNC_FAILED = (
-    "The change is saved, but Discord did not update the command list. Save it again to retry."
+    "The change is saved, but Discord did not update the command list. Retry to send it again."
 )
 
 
@@ -90,7 +92,8 @@ def from_api(spec: SettingSpec, value: SettingApiValue) -> SettingValue:
     if spec.type is SettingType.INT and isinstance(value, int):
         return value
     if spec.type in (SettingType.CHANNEL, SettingType.ROLE) and isinstance(value, str):
-        if value.isascii() and value.isdigit():
+        # Without the length check, int() fails on very long strings.
+        if len(value) <= MAX_ID_DIGITS and value.isascii() and value.isdigit():
             return int(value)
     raise PanelError(400, f"`{spec.key}` needs a value of type {spec.type.value}.")
 

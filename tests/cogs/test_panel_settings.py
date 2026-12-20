@@ -226,6 +226,7 @@ async def test_stale_previous_value_is_a_conflict(client, bot, db) -> None:
         ("channels.mod_log", str(MUTED_CHANNEL_ID), "Send Messages"),
         ("channels.mod_log", "123", "channel"),
         ("channels.mod_log", 5, "of type channel"),
+        ("channels.mod_log", "9" * 5000, "of type channel"),
         ("roles.member", str(STAFF_ROLE_ID), "reserved for staff"),
         ("roles.member", str(HIGH_ROLE_ID), "below"),
         ("roles.member", str(EVERYONE_ID), "@everyone"),
@@ -383,3 +384,15 @@ async def test_failed_command_sync_is_reported(client, bot) -> None:
     assert body["synced"] is False
     assert body["message"] == SYNC_FAILED
     assert not bot.modules.is_enabled("moderation")
+
+
+async def test_retry_after_a_failed_sync(client, bot, db) -> None:
+    bot.sync_ok = False
+    headers = await headers_for(client, bot)
+    await put(client, "/api/modules/moderation", headers, {"enabled": False})
+    bot.sync_ok = True
+    # The same state again only retries the sync; the change is logged once.
+    response = await put(client, "/api/modules/moderation", headers, {"enabled": False})
+    assert (await response.json())["synced"] is True
+    assert bot.set_module_enabled.await_count == 2
+    assert len(await audit_rows(db)) == 1

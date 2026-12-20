@@ -61,17 +61,27 @@ describe("modules page", () => {
     expect((await toggle("feeds")).getAttribute("aria-checked")).toBe("false");
   });
 
-  it("warns when Discord kept the old command list", async () => {
-    setup("admin", () =>
-      jsonResponse({
+  it("warns when Discord kept the old command list and retries with the same state", async () => {
+    const answers = [false, true];
+    const update = vi.fn(() => {
+      const synced = answers.shift() ?? true;
+      return jsonResponse({
         module: { name: "moderation", enabled: true, protected: false },
-        synced: false,
-        message: "The change is saved, but Discord did not update the command list.",
-      }),
-    );
+        synced,
+        message: synced
+          ? "Module moderation enabled."
+          : "The change is saved, but Discord did not update the command list.",
+      });
+    });
+    setup("admin", update);
     fireEvent.click(await toggle("moderation"));
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     expect((await screen.findByRole("alert")).textContent).toContain("is saved, but Discord");
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Module moderation enabled.")).toBeTruthy();
+    expect(update).toHaveBeenNthCalledWith(2, { enabled: true });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("does not offer to turn off protected modules", async () => {
