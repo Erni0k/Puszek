@@ -287,6 +287,16 @@ async def test_edit_reason_follows_the_command_rules(client, bot, db, moderation
     assert reasons == ["x", "spam", "spam", "x" * 1000]
 
 
+async def test_cases_of_another_server_are_hidden(client, bot, db, moderation) -> None:  # noqa: F811
+    await add_rows(db, make_case(guild_id=GUILD_ID + 1, reason="elsewhere"))
+    status, body = await get_json(client, bot, "/api/cases")
+    assert (status, body["total"]) == (200, 0)
+    assert (await get_json(client, bot, "/api/cases/1"))[0] == 404
+    assert (await edit(client, bot, 1, {"reason": "x"}, ADMIN_ID))[0] == 404
+    async with db() as s:
+        assert (await s.scalars(select(ModCase))).one().reason == "elsewhere"
+
+
 async def test_edit_reason_needs_the_moderation_module(client, bot, db) -> None:  # noqa: F811
     await add_rows(db, make_case())
     with patch("bot.cogs.panel.routes_moderation.get_moderation", return_value=None):

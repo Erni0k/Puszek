@@ -114,3 +114,19 @@ class SessionStore:
     async def delete_user(self, user_id: int) -> None:
         async with self._db() as session, session.begin():
             await session.execute(delete(PanelSession).where(PanelSession.user_id == user_id))
+
+
+async def delete_expired_sessions(db: async_sessionmaker, now: datetime | None = None) -> int:
+    """Delete the sessions that have expired. Returns how many there were."""
+    async with db() as session, session.begin():
+        result = await session.execute(
+            delete(PanelSession).where(PanelSession.expires_at <= (now or _utcnow()))
+        )
+    return result.rowcount
+
+
+async def delete_all_sessions(db: async_sessionmaker) -> int:
+    """Log everyone out of the panel. Returns how many sessions were ended."""
+    async with db() as session, session.begin():
+        result = await session.execute(delete(PanelSession))
+    return result.rowcount

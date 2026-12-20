@@ -41,7 +41,6 @@ from bot.cogs.panel.schemas_moderation import (
     WeekStats,
 )
 from bot.cogs.panel.server import PANEL, USER, PanelError, json_response, require_level
-from bot.core.errors import UserFacingError
 from bot.core.modlog import LogChannel
 from bot.core.permissions import StaffLevel
 
@@ -206,11 +205,8 @@ async def edit_case_reason(request: web.Request) -> web.StreamResponse:
     reason = clean_reason(reason_body.reason, case.action)
     old_reason = case.reason
     guild = _home_guild(bot)
-    try:
-        case = await service.edit_reason(guild, user.member, case_id, reason)
-    except UserFacingError as error:
-        # The same rule as /case edit: not about yourself or someone above you.
-        raise PanelError(403, str(error)) from None
+    # The same rule as /case edit: not about yourself or someone above you (403).
+    case = await service.edit_reason(guild, user.member, case_id, reason)
     await record_change(
         bot,
         user.member,

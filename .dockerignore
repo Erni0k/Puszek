@@ -20,3 +20,6 @@ backup.env
 backup
 panel/node_modules
 panel/dist
+tailscale.env
+tailscale
+deploy

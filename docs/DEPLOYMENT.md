@@ -16,6 +16,7 @@ Contents:
 8. [Updating and rolling back](#8-updating-and-rolling-back)
 9. [Token leak: rotating the token](#9-token-leak-rotating-the-token)
 10. [Images and CI](#10-images-and-ci)
+11. [Web panel](#11-web-panel)
 
 ## 1. What you need
 
@@ -33,8 +34,9 @@ Contents:
 - **A test server** on Discord for trying things before the club server (see
   [MIGRATION.md](MIGRATION.md)).
 
-The bot opens no ports. It only connects out to Discord and to the HTTPS hosts in
-`http.allowed_domains`, so the host needs no firewall openings beyond SSH.
+The bot opens no ports on the host. It only connects out to Discord and to the HTTPS hosts in
+`http.allowed_domains`, so the host needs no firewall openings beyond SSH. The web panel
+(section 11) is reached through Tailscale Funnel, which also only connects out.
 
 ## 2. Discord application
 
@@ -177,7 +179,8 @@ that has only the `read:packages` scope:
 | `NVD_API_KEY` | optional, see [Feeds](modules/feeds.md) |
 | `HEARTBEAT_URL` | ping URL from section 6 |
 | `PUSZEK_TAG` | optional, pins the image version (section 8) |
-| `PANEL_CLIENT_SECRET` | optional, for the [web panel](modules/panel.md) |
+| `PANEL_CLIENT_SECRET` | optional, for the [web panel](modules/panel.md) (section 11) |
+| `COMPOSE_PROFILES` | optional, `panel` starts the web panel's Tailscale container (section 11) |
 
 ### 4.3 `config.yaml`
 
@@ -425,10 +428,31 @@ team admin can do it.
 4. **Find how it leaked** (a commit, a screenshot, a paste, a shared file) and remove it
    there. Rewriting git history is not needed, because the old token no longer works.
 5. **If the whole `.env` leaked**, rotate the rest too: a new NVD API key, a new
-   Healthchecks check (it gets a new ping URL; delete the old check), and the storage keys in
-   `backup.env`. If the host itself was broken into, rotate everything and rebuild the
-   host from scratch.
+   Healthchecks check (it gets a new ping URL; delete the old check), the panel's client
+   secret (below) and the storage keys in `backup.env`. If the host itself was broken into,
+   rotate everything, including the Tailscale node (section 11.6), and rebuild the host from
+   scratch.
 6. **Tell the board** what happened and what was done.
+
+### Panel client secret and sessions
+
+If `PANEL_CLIENT_SECRET` leaked, or the database or a panel session cookie did:
+
+1. Developer Portal, Puszek, **OAuth2, Reset Secret**. Put the new secret in `.env` as
+   `PANEL_CLIENT_SECRET` and run `docker compose up -d --force-recreate puszek`. Logins with
+   the old secret stop working.
+2. End every panel session, so everyone has to log in again:
+
+   ```sh
+   docker compose run --rm puszek python -m bot.tools.panel_sessions --revoke-all
+   ```
+
+   It works while the bot runs. The panel checks the session on every request.
+3. Check the `panel_audit` table and the "Panel change" posts in `channels.mod_log` for
+   changes nobody on the board made.
+
+A leaked bot token alone does not need these steps. Whoever holds the token can do more as the
+bot than through the panel, so reset the token first.
 
 Discord scans public GitHub repositories for tokens. If it finds one, it resets the token
 and messages the team owner. The bot is then offline until step 2.
@@ -470,3 +494,124 @@ docker buildx build --platform linux/amd64,linux/arm64 -t puszek-backup:local ba
 
 On the host itself, `docker compose build` builds for the host's architecture from the
 checkout.
+
+## 11. Web panel
+
+The [web panel](modules/panel.md) lets the board and the moderators use the bot in a browser.
+It is optional and off by default. The bot serves it on port 8080 inside the Compose network,
+and a `tailscale` container publishes it on the internet with
+[Tailscale Funnel](https://tailscale.com/kb/1223/funnel) at `https://puszek.<tailnet>.ts.net`.
+The host still opens no ports: Funnel connects out to Tailscale.
+
+Funnel makes the panel public. The Discord login and the staff roles are the only protection,
+see the [security review](SECURITY-REVIEW.md#accepted-risks).
+
+### 11.1 OAuth2 in the Developer Portal
+
+1. Open the bot's application, **OAuth2**.
+2. Under **Redirects**, add `https://puszek.<tailnet>.ts.net/auth/callback`. Section 11.3 shows
+   the exact name. It must match `panel.public_url` with `/auth/callback` added.
+3. **Reset Secret**, copy it once and put it in `.env` as `PANEL_CLIENT_SECRET`. It is as
+   sensitive as the bot token. If it leaks, follow section 9.
+
+The panel asks Discord only for the `identify` scope.
+
+### 11.2 Tailscale account, tag and ACL
+
+Use a tailnet that the board controls, for example one created for the club. Its admins turn on
+2FA.
+
+1. In the [admin console](https://login.tailscale.com/admin/dns), **DNS**: turn on
+   **MagicDNS** and **HTTPS Certificates**. Funnel needs both.
+2. **Access controls**: add a tag for the panel and allow Funnel for that tag only:
+
+   ```json
+   "tagOwners": {
+     "tag:puszek-panel": ["autogroup:admin"]
+   },
+   "nodeAttrs": [
+     { "target": ["tag:puszek-panel"], "attr": ["funnel"] }
+   ]
+   ```
+
+   Remove any other `funnel` entry in `nodeAttrs`, for example the one for
+   `autogroup:member` that the admin console adds when Funnel is first turned on, so no other
+   device can publish anything. The panel's node needs no access to other devices in the
+   tailnet. Do not list `tag:puszek-panel` as a source in `acls` or `grants`, and replace the
+   default rule that lets everything reach everything (`"src": ["*"]`, which includes tagged
+   devices) with rules for your users, for example `"src": ["autogroup:member"]`.
+3. **Settings, Keys, Generate auth key**: not reusable, not ephemeral, with the tag
+   `tag:puszek-panel`. A tagged node has no key expiry, so it stays online.
+
+### 11.3 Files on the host
+
+```sh
+cd /opt/puszek
+cp tailscale.env.example tailscale.env
+chmod 600 tailscale.env
+sudo install -d -m 700 -o root -g root tailscale   # node state, holds the node's key
+```
+
+Put the auth key in `tailscale.env` as `TS_AUTHKEY`. The key is used once. After the first
+start the node's identity lives in `tailscale/`. Keep that directory out of backups that leave
+the host, or treat them like `.env`.
+
+`deploy/tailscale/serve.json` tells Tailscale to accept HTTPS on port 443, forward it to
+`http://puszek:8080` and allow Funnel for it. It is in the repository and needs no changes.
+
+The node is called `puszek`. Its full name is `puszek.<tailnet>.ts.net`, shown under
+**Machines** in the admin console after the first start, or `puszek-1...` if the name was
+taken.
+
+### 11.4 `config.yaml` and `.env`
+
+```yaml
+panel:
+  enabled: true
+  host: "0.0.0.0"            # reachable only inside the Compose network
+  port: 8080
+  public_url: "https://puszek.<tailnet>.ts.net"
+  trusted_proxy: true
+  client_ip_header: "X-Forwarded-For"
+```
+
+Tailscale Funnel replaces `X-Forwarded-For` with the visitor's address before it forwards a
+request, so the rate limits count each visitor separately. Only the `tailscale` container
+and the backup container share the network with the bot, and the backup container never
+connects to it.
+
+Add this line to `.env`, so every `docker compose` command (updates in section 8 too) includes
+the `tailscale` service:
+
+```sh
+COMPOSE_PROFILES=panel
+```
+
+Without it, pass `--profile panel` to each command. Deployments without the panel do not set
+it and run as before.
+
+### 11.5 Start and check
+
+```sh
+docker compose pull
+docker compose up -d
+docker compose logs -f tailscale puszek
+```
+
+Wait for `Web panel listening on 0.0.0.0:8080` from the bot. Then open
+`https://puszek.<tailnet>.ts.net` from a phone without Tailscale, so the request goes through
+Funnel. Log in as a moderator. A member without a staff role gets the login page with "Only
+moderators and the board can use the panel."
+
+To check what the bot sees: `curl -sI https://puszek.<tailnet>.ts.net/api/health` answers
+`200` with the security headers from the [panel page](modules/panel.md#protection).
+
+### 11.6 Turning it off and removing the node
+
+- **Pause:** `/module disable panel` on Discord. The panel answers 503 until it is enabled
+  again.
+- **Off:** set `panel.enabled: false`, remove `COMPOSE_PROFILES=panel` from `.env` and run
+  `docker compose --profile panel down tailscale` and `docker compose up -d puszek`.
+- **Remove the node** after a host break-in or when the panel is not needed any more. In the
+  admin console, open **Machines**, the `puszek` node, **Remove**. Delete `tailscale/` on the
+  host. A new start needs a new auth key.

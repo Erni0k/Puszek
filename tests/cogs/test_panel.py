@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -29,7 +30,12 @@ from bot.cogs.panel.server import (
     create_app,
     require_level,
 )
-from bot.cogs.panel.sessions import MAX_SESSIONS_PER_USER, SessionStore
+from bot.cogs.panel.sessions import (
+    MAX_SESSIONS_PER_USER,
+    SessionStore,
+    delete_all_sessions,
+    delete_expired_sessions,
+)
 from bot.config import BotConfig, PanelConfig
 from bot.core import models as core_models  # noqa: F401 - registers core tables
 from bot.core.http import HttpClient, HttpResponse
@@ -197,6 +203,16 @@ async def csrf_for(client: TestClient, session: str) -> str:
     return (await response.json())["csrf_token"]
 
 
+def login_failure(response: aiohttp.ClientResponse) -> str | None:
+    """The code the callback sent the browser to the login page with, or ``None``."""
+    if response.status != 302:
+        return None
+    location = urlsplit(response.headers["Location"])
+    if location.path != "/login" or set(parse_qs(location.query)) != {"error"}:
+        return None
+    return parse_qs(location.query)["error"][0]
+
+
 def unsafe_headers(session: str | None, csrf: str | None = None, **extra: str) -> dict[str, str]:
     headers = {"Origin": PUBLIC_URL, "Content-Type": "application/json"}
     if session is not None:
@@ -256,7 +272,8 @@ async def test_callback_sends_the_verifier_and_drops_the_token(client, bot, db) 
 async def test_unknown_state_is_refused_without_calling_discord(client, bot) -> None:
     _, binding = await start_login(client)
     response = await callback(client, "made-up-state", binding)
-    assert response.status == 400
+    assert login_failure(response) == "expired"
+    assert response.cookies[LOGIN_COOKIE].value == ""
     bot.web.post.assert_not_awaited()
 
 
@@ -264,15 +281,15 @@ async def test_state_works_only_once(client, bot) -> None:
     query, binding = await start_login(client)
     assert (await callback(client, query["state"][0], binding)).status == 302
     again = await callback(client, query["state"][0], binding)
-    assert again.status == 400
+    assert login_failure(again) == "expired"
     assert bot.web.post.await_count == 1
 
 
 async def test_state_is_bound_to_the_browser(client, bot) -> None:
     query, _ = await start_login(client)
-    assert (await callback(client, query["state"][0], None)).status == 400
+    assert login_failure(await callback(client, query["state"][0], None)) == "browser"
     query, _ = await start_login(client)
-    assert (await callback(client, query["state"][0], "other-browser")).status == 400
+    assert login_failure(await callback(client, query["state"][0], "other-browser")) == "browser"
     bot.web.post.assert_not_awaited()
 
 
@@ -281,15 +298,15 @@ async def test_state_expires_after_ten_minutes(client, bot) -> None:
     client.app[PANEL].logins = LoginStore(clock=lambda: now[0])
     query, binding = await start_login(client)
     now[0] += 601
-    assert (await callback(client, query["state"][0], binding)).status == 400
+    assert login_failure(await callback(client, query["state"][0], binding)) == "expired"
     bot.web.post.assert_not_awaited()
 
 
 async def test_cancelled_login_uses_up_the_state(client, bot) -> None:
     query, binding = await start_login(client)
     response = await callback(client, query["state"][0], binding, error="access_denied")
-    assert response.status == 400
-    assert (await callback(client, query["state"][0], binding)).status == 400
+    assert login_failure(response) == "cancelled"
+    assert login_failure(await callback(client, query["state"][0], binding)) == "expired"
     bot.web.post.assert_not_awaited()
 
 
@@ -297,7 +314,7 @@ async def test_discord_refusing_the_code(client, bot) -> None:
     bot.web.post.return_value = http_response({"error": "invalid_grant"}, status=400)
     query, binding = await start_login(client)
     response = await callback(client, query["state"][0], binding)
-    assert response.status == 400
+    assert login_failure(response) == "discord"
     bot.web.get.assert_not_awaited()
 
 
@@ -306,16 +323,56 @@ async def test_non_staff_cannot_log_in(client, bot, db) -> None:
         bot.answer_discord(user_id)
         query, binding = await start_login(client)
         response = await callback(client, query["state"][0], binding)
-        assert response.status == 403
+        assert login_failure(response) == "no_access"
         assert SESSION_COOKIE not in response.cookies
     async with db() as session:
         assert (await session.scalars(select(PanelSession))).all() == []
 
 
+async def test_failed_login_goes_to_the_login_page_with_a_fixed_code(client, bot, caplog) -> None:
+    caplog.set_level(logging.INFO)
+    _, binding = await start_login(client)
+    hostile = '"><script>alert(1)</script>'
+    response = await client.get(
+        "/auth/callback",
+        params={"code": hostile, "state": hostile, "error_description": hostile},
+        headers=cookie(LOGIN_COOKIE, binding),
+        allow_redirects=False,
+    )
+    assert response.status == 302
+    assert response.headers["Location"] == "/login?error=expired"
+    assert response.headers["Cache-Control"] == "no-store"
+    assert [r.getMessage() for r in caplog.records if r.name == "bot.cogs.panel.server"] == [
+        "Panel login failed: expired"
+    ]
+    logged = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("bot."))
+    assert hostile not in logged and binding not in logged
+
+
+async def test_refused_login_is_logged_without_the_account(client, bot, caplog) -> None:
+    caplog.set_level(logging.INFO)
+    bot.answer_discord(MEMBER_ID)
+    query, binding = await start_login(client)
+    await callback(client, query["state"][0], binding)
+    # The test server writes an access log; the server the cog starts has none.
+    logged = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith("bot."))
+    assert "Panel login failed: no_access" in logged
+    for value in (str(MEMBER_ID), CODE, ACCESS_TOKEN, CLIENT_SECRET, query["state"][0]):
+        assert value not in logged
+
+
+async def test_unexpected_error_in_the_callback(client, bot) -> None:
+    bot.web.post.side_effect = RuntimeError("boom")
+    query, binding = await start_login(client)
+    response = await callback(client, query["state"][0], binding)
+    assert login_failure(response) == "failed"
+    assert bot.modlog.send.await_args.args[0] is LogChannel.BOT_ERRORS
+
+
 async def test_login_without_client_secret(client, bot) -> None:
     bot.settings.panel_client_secret = None
     response = await client.get("/auth/login", allow_redirects=False)
-    assert response.status == 503
+    assert login_failure(response) == "unavailable"
 
 
 # Sessions and levels
@@ -366,6 +423,22 @@ async def test_api_needs_a_session(client) -> None:
     response = await client.get("/api/me", headers=cookie(SESSION_COOKIE, "forged"))
     assert response.status == 401
     assert response.cookies[SESSION_COOKIE].value == ""
+
+
+async def test_every_api_route_needs_a_session(client) -> None:
+    checked = 0
+    for route in client.app.router.routes():
+        info = route.resource.get_info() if route.resource is not None else {}
+        path = info.get("path") or info.get("formatter", "")
+        if not path.startswith("/api/") or path.startswith("/api/test/") or route.method == "HEAD":
+            continue
+        if path == "/api/health":
+            continue
+        url = re.sub(r"\{[^}]+\}", "1", path)
+        response = await client.request(route.method, url, headers=unsafe_headers(None), data="{}")
+        assert response.status == 401, (route.method, path)
+        checked += 1
+    assert checked >= 20
 
 
 async def test_expired_session(client, bot, db) -> None:
@@ -427,6 +500,44 @@ async def test_at_most_five_sessions_per_user(db) -> None:
     for session in sessions[2:]:
         assert await store.get(session.token) is not None
     assert await store.get(other.token) is not None
+
+
+async def test_expired_sessions_are_deleted(db) -> None:
+    now = datetime(2026, 12, 19, tzinfo=UTC)
+    store = SessionStore(db, timedelta(hours=8), clock=lambda: now)
+    old = await store.create(MOD_ID)
+    current = await store.create(ADMIN_ID)
+    async with db() as s, s.begin():
+        await s.execute(
+            update(PanelSession)
+            .where(PanelSession.id == old.id)
+            .values(expires_at=now - timedelta(minutes=1))
+        )
+    assert await delete_expired_sessions(db, now) == 1
+    async with db() as s:
+        assert [row.id for row in await s.scalars(select(PanelSession))] == [current.id]
+    assert await delete_all_sessions(db) == 1
+
+
+async def test_cog_deletes_expired_sessions(db, unused_tcp_port) -> None:
+    bot = FakeBot(db, panel_config(port=unused_tcp_port))
+    bot.web = cog_bot(panel_config()).web
+    store = SessionStore(db, timedelta(hours=8))
+    session = await store.create(MOD_ID)
+    async with db() as s, s.begin():
+        await s.execute(update(PanelSession).values(expires_at=datetime.now(UTC)))
+    cog = Panel(bot)  # type: ignore[arg-type]
+    await cog.cog_load()
+    try:
+        assert cog.purge_sessions.is_running()
+        await cog.purge_sessions()
+        assert await store.get(session.token) is None
+        async with db() as s:
+            assert (await s.scalars(select(PanelSession))).all() == []
+    finally:
+        await cog.cog_unload()
+        await bot.web.close()
+    assert not cog.purge_sessions.is_running()
 
 
 async def test_bot_not_connected_yet(client, bot) -> None:
@@ -570,9 +681,12 @@ async def test_disabled_module_answers_503(client, bot) -> None:
     session = await log_in(client, bot)
     await bot.modules.set_enabled("panel", False)
     assert (await client.get("/api/health")).status == 200
-    for path in ("/api/me", "/api/status", "/auth/login", "/auth/callback"):
+    for path in ("/api/me", "/api/status"):
         response = await client.get(path, headers=cookie(SESSION_COOKIE, session))
         assert response.status == 503, path
+    for path in ("/auth/login", "/auth/callback"):
+        response = await client.get(path, allow_redirects=False)
+        assert login_failure(response) == "unavailable", path
 
 
 # Rate limits
@@ -580,18 +694,31 @@ async def test_disabled_module_answers_503(client, bot) -> None:
 
 async def test_login_rate_limit_per_address(client) -> None:
     for _ in range(10):
-        assert (await client.get("/auth/login", allow_redirects=False)).status == 302
+        response = await client.get("/auth/login", allow_redirects=False)
+        assert login_failure(response) is None and response.status == 302
     response = await client.get("/auth/login", allow_redirects=False)
-    assert response.status == 429
-    assert int(response.headers["Retry-After"]) >= 1
+    assert login_failure(response) == "rate_limited"
     # The proxy header is ignored without trusted_proxy.
     response = await client.get(
         "/auth/login", headers={"X-Forwarded-For": "203.0.113.9"}, allow_redirects=False
     )
-    assert response.status == 429
+    assert login_failure(response) == "rate_limited"
     for _ in range(10):
-        assert (await client.get("/auth/callback")).status == 400
-    assert (await client.get("/auth/callback")).status == 429
+        response = await client.get("/auth/callback", allow_redirects=False)
+        assert login_failure(response) == "expired"
+    response = await client.get("/auth/callback", allow_redirects=False)
+    assert login_failure(response) == "rate_limited"
+
+
+async def test_rate_limited_logins_are_not_logged(client, caplog) -> None:
+    caplog.set_level(logging.INFO)
+    for _ in range(10):
+        await client.get("/auth/callback", allow_redirects=False)
+    caplog.clear()
+    for _ in range(50):
+        response = await client.get("/auth/callback", allow_redirects=False)
+        assert login_failure(response) == "rate_limited"
+    assert not [r for r in caplog.records if r.name == "bot.cogs.panel.server"]
 
 
 async def test_login_rate_limit_behind_a_trusted_proxy(db) -> None:
@@ -600,17 +727,47 @@ async def test_login_rate_limit_behind_a_trusted_proxy(db) -> None:
     try:
         for _ in range(10):
             headers = {"X-Forwarded-For": "198.51.100.1, 203.0.113.1"}
-            assert (await client.get("/auth/login", headers=headers, allow_redirects=False)).ok
+            response = await client.get("/auth/login", headers=headers, allow_redirects=False)
+            assert login_failure(response) is None
         headers = {"X-Forwarded-For": "203.0.113.1"}
-        assert (await client.get("/auth/login", headers=headers)).status == 429
+        response = await client.get("/auth/login", headers=headers, allow_redirects=False)
+        assert login_failure(response) == "rate_limited"
         # A spoofed first entry does not change the address the proxy saw.
         headers = {"X-Forwarded-For": "192.0.2.50, 203.0.113.1"}
-        assert (await client.get("/auth/login", headers=headers)).status == 429
+        response = await client.get("/auth/login", headers=headers, allow_redirects=False)
+        assert login_failure(response) == "rate_limited"
         headers = {"X-Forwarded-For": "203.0.113.2"}
         response = await client.get("/auth/login", headers=headers, allow_redirects=False)
-        assert response.status == 302
+        assert login_failure(response) is None and response.status == 302
     finally:
         await client.close()
+
+
+async def test_ipv6_clients_share_a_limit_per_64(db) -> None:
+    bot = FakeBot(db, panel_config(trusted_proxy=True))
+    client = await make_client(build_app(bot))
+    try:
+        for host in range(10):
+            headers = {"X-Forwarded-For": f"2001:db8:1:2::{host + 1:x}"}
+            response = await client.get("/auth/login", headers=headers, allow_redirects=False)
+            assert login_failure(response) is None
+        headers = {"X-Forwarded-For": "2001:db8:1:2:ffff::1"}
+        response = await client.get("/auth/login", headers=headers, allow_redirects=False)
+        assert login_failure(response) == "rate_limited"
+        headers = {"X-Forwarded-For": "2001:db8:1:3::1"}
+        response = await client.get("/auth/login", headers=headers, allow_redirects=False)
+        assert login_failure(response) is None
+    finally:
+        await client.close()
+
+
+async def test_api_rate_limit_per_address(client) -> None:
+    headers = cookie(SESSION_COOKIE, "forged")
+    for _ in range(300):
+        assert (await client.get("/api/me", headers=headers)).status == 401
+    response = await client.get("/api/me", headers=headers)
+    assert response.status == 429
+    assert "Retry-After" in response.headers
 
 
 async def test_api_rate_limit_per_session(client, bot) -> None:
@@ -644,10 +801,14 @@ async def test_secrets_and_tokens_stay_out_of_the_logs(db, caplog, unused_tcp_po
             csrf = await csrf_for(client, session)  # type: ignore[arg-type]
             await client.get("/api/me", headers=cookie(SESSION_COOKIE, session))
             await client.post("/auth/logout", headers=unsafe_headers(session, csrf), data="{}")
+            bot.answer_discord(MEMBER_ID)
+            query, binding = await start_login(client)  # type: ignore[arg-type]
+            await callback(client, query["state"][0], binding)  # type: ignore[arg-type]
     finally:
         await cog.cog_unload()
         logging.getLogger("aiosqlite").setLevel(logging.NOTSET)
     assert any("Web panel listening" in record.getMessage() for record in caplog.records)
+    assert "Panel login failed: no_access" in caplog.text
     logged = caplog.text
     for value in (CLIENT_SECRET, ACCESS_TOKEN, CODE, session, csrf):
         assert value not in logged
@@ -677,8 +838,13 @@ async def test_static_files(db, tmp_path) -> None:
             assert response.status == 200
             assert await response.text() == "<html>panel</html>"
             assert "Content-Security-Policy" in response.headers
-            assert "Cache-Control" not in response.headers
+            assert response.headers["Cache-Control"] == "no-cache"
         assert await (await client.get("/assets/app.js")).text() == "console.log(1)"
+        # A missing file is 404, not the page.
+        for path in ("/assets/old-1a2b3c.js", "/favicon.ico"):
+            response = await client.get(path)
+            assert response.status == 404, path
+            assert "panel" not in await response.text()
         for path in ("/../secret.txt", "/%2e%2e/secret.txt", "/assets/..%2f..%2fsecret.txt"):
             assert "do not serve" not in await (await client.get(path)).text()
         response = await client.get("/api/nothing")
@@ -719,6 +885,17 @@ async def test_record_change(bot, db) -> None:
     assert kind is LogChannel.MOD
     assert kwargs["user"] is actor
     assert CLIENT_SECRET not in str(kwargs["fields"])
+
+
+async def test_record_change_survives_a_failed_audit_write(bot, db) -> None:
+    actor = bot.guild.members[ADMIN_ID]
+    with patch("bot.cogs.panel.audit._store", AsyncMock(side_effect=RuntimeError("disk full"))):
+        await record_change(bot, actor, "modules.update", "feeds", after={"enabled": False})
+    error_post, change_post = bot.modlog.send.await_args_list
+    assert error_post.args[0] is LogChannel.BOT_ERRORS
+    assert change_post.args[0] is LogChannel.MOD
+    audit = dict((name, value) for name, value, _ in change_post.kwargs["fields"])
+    assert audit["Audit"].startswith("Not stored in panel_audit (error ")
 
 
 # Server start and config

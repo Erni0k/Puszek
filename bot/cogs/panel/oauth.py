@@ -8,6 +8,7 @@ access token is used for one ``/users/@me`` call and then dropped.
 from __future__ import annotations
 
 import base64
+import enum
 import hashlib
 import hmac
 import secrets
@@ -28,8 +29,23 @@ LOGIN_TTL_SECONDS = 600
 MAX_PENDING_LOGINS = 1000
 
 
+class LoginFailure(enum.StrEnum):
+    """Why a login failed. The login page shows a fixed text for each code."""
+
+    EXPIRED = "expired"  # unknown, used or expired state
+    OTHER_BROWSER = "browser"  # the state cookie is missing or belongs to another browser
+    CANCELLED = "cancelled"
+    DISCORD = "discord"  # Discord refused the code or could not be reached
+    NO_ACCESS = "no_access"
+    RATE_LIMITED = "rate_limited"
+    UNAVAILABLE = "unavailable"
+    FAILED = "failed"
+
+
 class LoginError(Exception):
-    """The login cannot finish. The message is safe to show."""
+    def __init__(self, failure: LoginFailure) -> None:
+        super().__init__(failure.value)
+        self.failure = failure
 
 
 def code_challenge(verifier: str) -> str:
@@ -70,7 +86,7 @@ class LoginStore:
     def start(self, client_id: int, redirect_uri: str) -> LoginStart:
         self._prune()
         if len(self._pending) >= MAX_PENDING_LOGINS:
-            raise LoginError("Too many logins in progress. Try again in a few minutes.")
+            raise LoginError(LoginFailure.UNAVAILABLE)
         state = secrets.token_urlsafe(32)
         binding = secrets.token_urlsafe(32)
         verifier = secrets.token_urlsafe(64)
@@ -94,9 +110,9 @@ class LoginStore:
         """The PKCE verifier for ``state``. The attempt is used up even if this fails."""
         login = self._pending.pop(state, None) if state else None
         if login is None or login.expires_at <= self._clock():
-            raise LoginError("The login link is invalid or expired. Start again.")
+            raise LoginError(LoginFailure.EXPIRED)
         if not binding or not hmac.compare_digest(_hash(binding), login.binding_hash):
-            raise LoginError("The login was started in another browser. Start again.")
+            raise LoginError(LoginFailure.OTHER_BROWSER)
         return login.verifier
 
     def __len__(self) -> int:
@@ -124,17 +140,17 @@ async def fetch_user_id(
     try:
         response = await web.post(TOKEN_URL, data=form)
         if not response.ok:
-            raise LoginError("Discord did not accept the login. Start again.")
+            raise LoginError(LoginFailure.DISCORD)
         token = response.json().get("access_token")
         if not isinstance(token, str) or not token:
-            raise LoginError("Discord did not accept the login. Start again.")
+            raise LoginError(LoginFailure.DISCORD)
         me = await web.get(ME_URL, headers={"Authorization": f"Bearer {token}"})
         del token
         if not me.ok:
-            raise LoginError("Discord did not return the account. Start again.")
+            raise LoginError(LoginFailure.DISCORD)
         user_id = me.json().get("id")
     except (HttpError, TimeoutError, aiohttp.ClientError, ValueError, AttributeError):
-        raise LoginError("Could not reach Discord. Try again later.") from None
+        raise LoginError(LoginFailure.DISCORD) from None
     if not isinstance(user_id, str) or not user_id.isdigit():
-        raise LoginError("Discord did not return the account. Start again.")
+        raise LoginError(LoginFailure.DISCORD)
     return int(user_id)

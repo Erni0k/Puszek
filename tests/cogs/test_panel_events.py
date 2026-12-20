@@ -324,6 +324,19 @@ async def test_cancel_event(client, bot, db) -> None:
     assert (again.status, (await again.json())["error"]) == (400, "This event is already over.")
 
 
+async def test_events_of_another_server_are_refused(client, bot, db) -> None:
+    event = await add_event(db, guild_id=GUILD_ID + 1)
+    admin = await caller(client, bot, ADMIN_ID)
+    for method, path in (
+        ("DELETE", f"/api/events/{event.id}"),
+        ("GET", f"/api/events/{event.id}/attendance"),
+    ):
+        response = await admin.send(method, path) if method != "GET" else await admin.get(path)
+        assert response.status == 400, path
+    async with db() as session:
+        assert (await session.get(ClubEvent, event.id)).status == event.status
+
+
 async def add_attendance(db, event: ClubEvent) -> None:
     async with db() as session, session.begin():
         session.add(EventSignup(event_id=event.id, user_id=ADMIN_ID))

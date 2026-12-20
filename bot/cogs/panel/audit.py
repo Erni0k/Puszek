@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 import discord
 
 from bot.cogs.panel.models import PanelAudit
+from bot.core.errors import report_error
 from bot.core.logging import redact
 from bot.core.modlog import LogChannel
 from bot.utils.embeds import Trusted, truncate
@@ -57,10 +58,18 @@ async def record_change(
 ) -> None:
     """Store a change made in the panel and post it to ``channels.mod_log``.
 
+    Called after the change is saved, so it never raises: if the table cannot take the
+    entry, the error is reported and the post in ``mod_log`` says so. The client still gets
+    the answer for the change that went through.
+
     ``before`` and ``after`` must be JSON-serialisable; never pass secrets.
     """
     before_json, after_json = to_json(bot, before), to_json(bot, after)
-    await _store(bot, actor.id, action, target, before_json, after_json)
+    error_id = None
+    try:
+        await _store(bot, actor.id, action, target, before_json, after_json)
+    except Exception as error:
+        error_id = await report_error(bot, error, f"panel audit {action}")
     fields: list[tuple[str, object, bool]] = [("Action", action, True)]
     if target is not None:
         fields.append(("Target", target, True))
@@ -68,4 +77,6 @@ async def record_change(
         if value is not None:
             code = truncate(value, FIELD_LIMIT - 8).replace("```", "'''")
             fields.append((name, Trusted(f"```\n{code}\n```"), False))
+    if error_id is not None:
+        fields.append(("Audit", f"Not stored in panel_audit (error {error_id})", False))
     await bot.modlog.send(LogChannel.MOD, title="Panel change", fields=fields, user=actor)

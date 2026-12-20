@@ -40,3 +40,7 @@ site/
 # Web panel
 panel/node_modules/
 panel/dist/
+
+# Tailscale (web panel)
+tailscale.env
+/tailscale/

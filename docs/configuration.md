@@ -30,7 +30,9 @@ Two files, both ignored by git:
 
   `panel` configures the [web panel](modules/panel.md): `enabled` (default `false`), `host`,
   `port` (8080), `public_url`, `session_hours` (8), `static_dir` (`panel/dist`),
-  `trusted_proxy` and `client_ip_header`. They can be changed only in this file.
+  `trusted_proxy` (`false`) and `client_ip_header` (`X-Forwarded-For`). Behind Tailscale Funnel
+  in Docker, set `host: "0.0.0.0"` and `trusted_proxy: true` (see
+  [DEPLOYMENT.md](DEPLOYMENT.md#11-web-panel)). They can be changed only in this file.
 
 ## Settings for `/config set`
 

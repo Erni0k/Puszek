@@ -541,7 +541,7 @@ class PanelConfig(_Strict):
     """Web panel served by the bot. See docs/modules/panel.md."""
 
     enabled: bool = False
-    # 0.0.0.0 only inside a container whose port is published on 127.0.0.1
+    # 0.0.0.0 only inside a container that nothing but the proxy can reach
     host: str = "127.0.0.1"
     port: int = Field(default=8080, ge=1, le=65535)
     # Address the panel is reached at, e.g. https://puszek.example.ts.net

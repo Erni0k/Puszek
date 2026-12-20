@@ -8,6 +8,7 @@ token, the panel's own ``Origin`` and a JSON body.
 from __future__ import annotations
 
 import functools
+import ipaddress
 import logging
 import math
 from collections.abc import Awaitable, Callable
@@ -21,7 +22,7 @@ from aiohttp import web
 from pydantic import BaseModel
 
 from bot.cogs.panel.audit import record_auth_event
-from bot.cogs.panel.oauth import LoginError, LoginStore, fetch_user_id
+from bot.cogs.panel.oauth import LoginError, LoginFailure, LoginStore, fetch_user_id
 from bot.cogs.panel.schemas import (
     ErrorResponse,
     HealthResponse,
@@ -31,8 +32,9 @@ from bot.cogs.panel.schemas import (
     StatusResponse,
 )
 from bot.cogs.panel.sessions import ActiveSession, SessionStore
+from bot.core.administration import SettingConflictError
 from bot.core.cooldowns import CooldownBucket
-from bot.core.errors import UserFacingError, report_error
+from bot.core.errors import NotAllowedError, UserFacingError, report_error
 from bot.core.modules import PROTECTED_MODULES, module_of
 from bot.core.permissions import StaffLevel, staff_level
 
@@ -45,8 +47,23 @@ MODULE = "panel"
 SESSION_COOKIE = "__Host-puszek_session"
 LOGIN_COOKIE = "__Host-puszek_login"
 CSRF_HEADER = "X-CSRF-Token"
+LOGIN_PATH, CALLBACK_PATH = "/auth/login", "/auth/callback"
+# Browsers open these directly, so their errors lead back to the login page, not to JSON.
+BROWSER_PATHS = frozenset({LOGIN_PATH, CALLBACK_PATH})
+LOGIN_FAILURE_BY_STATUS = {
+    403: LoginFailure.NO_ACCESS,
+    429: LoginFailure.RATE_LIMITED,
+    503: LoginFailure.UNAVAILABLE,
+}
+# Expected errors of the shared checks; any other UserFacingError answers 400.
+USER_ERROR_STATUS: tuple[tuple[type[UserFacingError], int], ...] = (
+    (SettingConflictError, 409),
+    (NotAllowedError, 403),
+)
 SAFE_METHODS = frozenset({"GET", "HEAD"})
 LOGIN_RATE, API_RATE, RATE_WINDOW = 10, 60, 60
+# API requests per client address, checked before the session is looked up.
+ADDRESS_RATE = 300
 MAX_BODY_BYTES = 64 * 1024
 LEVEL_NAMES = {StaffLevel.MODERATOR: "moderator", StaffLevel.ADMIN: "admin"}
 
@@ -106,6 +123,7 @@ class PanelState:
         self.login_limit = CooldownBucket(LOGIN_RATE, RATE_WINDOW)
         self.callback_limit = CooldownBucket(LOGIN_RATE, RATE_WINDOW)
         self.api_limit = CooldownBucket(API_RATE, RATE_WINDOW)
+        self.address_limit = CooldownBucket(ADDRESS_RATE, RATE_WINDOW)
 
     def client_address(self, request: web.Request) -> str:
         """The client's address; from the proxy header only when ``trusted_proxy`` is on."""
@@ -116,6 +134,20 @@ class PanelState:
             if last:
                 return last
         return request.remote or "unknown"
+
+    def rate_key(self, request: web.Request) -> str:
+        """The client address for rate limits. IPv6 counts per /64, the block a single
+        connection usually gets, so changing addresses inside it does not reset the limit."""
+        address = self.client_address(request)
+        try:
+            ip = ipaddress.ip_address(address)
+        except ValueError:
+            return address
+        if isinstance(ip, ipaddress.IPv6Address):
+            if ip.ipv4_mapped is not None:
+                return str(ip.ipv4_mapped)
+            return str(ipaddress.IPv6Network((ip, 64), strict=False))
+        return str(ip)
 
     def staff_level_of(self, user_id: int) -> tuple[discord.Member | None, StaffLevel]:
         guild = self.bot.get_guild(self.bot.home_guild_id)
@@ -151,6 +183,23 @@ def set_cookie(response: web.StreamResponse, name: str, value: str, max_age: int
 
 def clear_cookie(response: web.StreamResponse, name: str) -> None:
     response.del_cookie(name, path="/", secure=True, httponly=True, samesite="Lax")
+
+
+def login_failed(failure: LoginFailure) -> web.Response:
+    """Back to the login page with a fixed code. Nothing from the request goes into the URL
+    or the log. Refusals by the rate limit are not logged, so a flood cannot fill the log."""
+    if failure is not LoginFailure.RATE_LIMITED:
+        log.warning("Panel login failed: %s", failure.value)
+    response = web.Response(status=302, headers={"Location": f"/login?error={failure.value}"})
+    clear_cookie(response, LOGIN_COOKIE)
+    return response
+
+
+def user_error_status(error: UserFacingError) -> int:
+    for kind, status in USER_ERROR_STATUS:
+        if isinstance(error, kind):
+            return status
+    return 400
 
 
 async def current_session(request: web.Request) -> ActiveSession:
@@ -211,6 +260,8 @@ async def error_middleware(request: web.Request, handler: Handler) -> web.Stream
     try:
         return await handler(request)
     except PanelError as error:
+        if request.path in BROWSER_PATHS:
+            return login_failed(LOGIN_FAILURE_BY_STATUS.get(error.status, LoginFailure.FAILED))
         response = json_response(ErrorResponse(error=error.message), error.status)
         if error.retry_after is not None:
             response.headers["Retry-After"] = str(max(1, math.ceil(error.retry_after)))
@@ -218,7 +269,7 @@ async def error_middleware(request: web.Request, handler: Handler) -> web.Stream
             clear_cookie(response, SESSION_COOKIE)
         return response
     except UserFacingError as error:
-        return json_response(ErrorResponse(error=str(error)), 400)
+        return json_response(ErrorResponse(error=str(error)), user_error_status(error))
     except web.HTTPException as error:
         if error.status < 400:
             raise
@@ -235,13 +286,15 @@ async def error_middleware(request: web.Request, handler: Handler) -> web.Stream
         except Exception:
             log.exception("Failed to report an error")
             error_id = "n/a"
+        if request.path in BROWSER_PATHS:
+            return login_failed(LoginFailure.FAILED)
         body = ErrorResponse(error="Something went wrong.", error_id=error_id)
         return json_response(body, 500)
 
 
 @web.middleware
 async def guard_middleware(request: web.Request, handler: Handler) -> web.StreamResponse:
-    """Module state, CSRF basics for every change and the login rate limits."""
+    """Module state, CSRF basics for every change and the rate limits per address."""
     panel = request.app[PANEL]
     path = request.path
     if is_backend_path(path) and path != "/api/health":
@@ -252,11 +305,15 @@ async def guard_middleware(request: web.Request, handler: Handler) -> web.Stream
             raise PanelError(403, "Cross-origin request refused.")
         if request.content_type != "application/json":
             raise PanelError(415, "Send the request body as application/json.")
-    limit = {"/auth/login": panel.login_limit, "/auth/callback": panel.callback_limit}.get(path)
+    limit = {LOGIN_PATH: panel.login_limit, CALLBACK_PATH: panel.callback_limit}.get(path)
     if limit is not None:
-        retry_after = limit.hit(panel.client_address(request))
+        retry_after = limit.hit(panel.rate_key(request))
         if retry_after:
             raise PanelError(429, "Too many login attempts.", retry_after=retry_after)
+    elif path.startswith("/api/"):
+        retry_after = panel.address_limit.hit(panel.rate_key(request))
+        if retry_after:
+            raise PanelError(429, "Too many requests.", retry_after=retry_after)
     return await handler(request)
 
 
@@ -286,7 +343,7 @@ async def login(request: web.Request) -> web.StreamResponse:
     try:
         start = panel.logins.start(_client_id(panel), panel.redirect_uri)
     except LoginError as error:
-        raise PanelError(503, str(error)) from None
+        return login_failed(error.failure)
     response = web.Response(status=302, headers={"Location": start.authorize_url})
     set_cookie(response, LOGIN_COOKIE, start.binding, max_age=600)
     return response
@@ -298,7 +355,7 @@ async def callback(request: web.Request) -> web.StreamResponse:
     try:
         verifier = panel.logins.finish(query.get("state"), request.cookies.get(LOGIN_COOKIE))
         if "error" in query or not query.get("code"):
-            raise LoginError("The login was cancelled.")
+            raise LoginError(LoginFailure.CANCELLED)
         user_id = await fetch_user_id(
             panel.bot.web,
             client_id=_client_id(panel),
@@ -308,10 +365,10 @@ async def callback(request: web.Request) -> web.StreamResponse:
             redirect_uri=panel.redirect_uri,
         )
     except LoginError as error:
-        raise PanelError(400, str(error)) from None
+        return login_failed(error.failure)
     member, level = panel.staff_level_of(user_id)
     if member is None or level < StaffLevel.MODERATOR:
-        raise PanelError(403, "Only moderators and the board can use the panel.")
+        return login_failed(LoginFailure.NO_ACCESS)
     if previous := request.cookies.get(SESSION_COOKIE):
         await panel.sessions.delete_token(previous)
     session = await panel.sessions.create(user_id)
@@ -384,7 +441,11 @@ async def status(request: web.Request) -> web.StreamResponse:
 
 
 def static_handler(root: Path) -> Handler:
-    """Files of the built frontend; ``index.html`` for paths the frontend routes itself."""
+    """Files of the built frontend; ``index.html`` for paths the frontend routes itself.
+
+    A missing file (a path whose last part has a dot, such as ``/assets/app.js``) is 404,
+    so a stale asset never gets the page in its place.
+    """
     root = root.resolve()
     index = root / "index.html"
 
@@ -396,9 +457,12 @@ def static_handler(root: Path) -> Handler:
             candidate = (root / tail).resolve()
             if candidate.is_relative_to(root) and candidate.is_file():
                 return web.FileResponse(candidate)
+            if "." in tail.rsplit("/", 1)[-1]:
+                raise web.HTTPNotFound()
         if not index.is_file():
             raise web.HTTPNotFound()
-        return web.FileResponse(index)
+        # The page names the current asset files, so the browser checks it on every visit.
+        return web.FileResponse(index, headers={"Cache-Control": "no-cache"})
 
     return handler
 
@@ -418,8 +482,8 @@ def create_app(bot: PuszekBot) -> web.Application:
     app.router.add_get("/api/health", health)
     app.router.add_get("/api/me", me)
     app.router.add_get("/api/status", status)
-    app.router.add_get("/auth/login", login)
-    app.router.add_get("/auth/callback", callback)
+    app.router.add_get(LOGIN_PATH, login)
+    app.router.add_get(CALLBACK_PATH, callback)
     app.router.add_post("/auth/logout", logout)
     add_settings_routes(app)
     add_moderation_routes(app)

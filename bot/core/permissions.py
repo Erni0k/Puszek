@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import discord
 from discord import app_commands
 
-from bot.core.errors import MissingStaffLevelError, UserFacingError
+from bot.core.errors import MissingStaffLevelError, NotAllowedError
 
 if TYPE_CHECKING:
     from bot.config import RolesConfig
@@ -146,11 +146,11 @@ def ensure_can_act_on(
     target: discord.abc.Snowflake,
     bot_member: discord.Member | None = None,
 ) -> None:
-    """Like :func:`can_act_on` but raises :class:`UserFacingError` with the reason."""
+    """Like :func:`can_act_on` but raises :class:`NotAllowedError` with the reason."""
     me = bot_member if bot_member is not None else actor.guild.me
     problem = action_problem(actor, target, me)
     if problem:
-        raise UserFacingError(problem)
+        raise NotAllowedError(problem)
 
 
 def bot_role_problem(

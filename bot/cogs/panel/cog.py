@@ -1,15 +1,19 @@
-"""Starts and stops the panel's HTTP server with the cog."""
+"""Starts and stops the panel's HTTP server with the cog, and deletes expired sessions."""
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 from typing import TYPE_CHECKING
 
 from aiohttp import web
-from discord.ext import commands
+from discord.ext import commands, tasks
 
 from bot.cogs.panel.oauth import TOKEN_URL
 from bot.cogs.panel.server import create_app
+from bot.cogs.panel.sessions import delete_expired_sessions
+from bot.core.errors import report_error
 from bot.core.http import DisallowedURLError
 
 if TYPE_CHECKING:
@@ -52,9 +56,23 @@ class Panel(commands.Cog):
             log.error("Web panel not started: port %s: %s", config.port, error.strerror)
             return
         self.runner = runner
+        self.purge_sessions.start()
         log.info("Web panel listening on %s:%s", config.host, config.port)
 
     async def cog_unload(self) -> None:
+        self.purge_sessions.cancel()
+        if (task := self.purge_sessions.get_task()) is not None:
+            # Let a running cleanup close its database connection first.
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
         if self.runner is not None:
             await self.runner.cleanup()
             self.runner = None
+
+    @tasks.loop(hours=1)
+    async def purge_sessions(self) -> None:
+        """Expired sessions are refused anyway; this keeps the table small."""
+        try:
+            await delete_expired_sessions(self.bot.db)
+        except Exception as error:
+            await report_error(self.bot, error, "panel session cleanup")
