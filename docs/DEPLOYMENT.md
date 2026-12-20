@@ -534,10 +534,12 @@ Use a tailnet that the board controls, for example one created for the club. Its
    ]
    ```
 
-   Remove any other `funnel` entry in `nodeAttrs`, for example the default one for
-   `autogroup:member`, so no other device can publish anything. Do not list
-   `tag:puszek-panel` as a source in `acls` or `grants`: the panel's node needs no access to
-   other devices in the tailnet.
+   Remove any other `funnel` entry in `nodeAttrs`, for example the one for
+   `autogroup:member` that the admin console adds when Funnel is first turned on, so no other
+   device can publish anything. The panel's node needs no access to other devices in the
+   tailnet. Do not list `tag:puszek-panel` as a source in `acls` or `grants`, and replace the
+   default rule that lets everything reach everything (`"src": ["*"]`, which includes tagged
+   devices) with rules for your users, for example `"src": ["autogroup:member"]`.
 3. **Settings, Keys, Generate auth key**: not reusable, not ephemeral, with the tag
    `tag:puszek-panel`. A tagged node has no key expiry, so it stays online.
 
@@ -574,7 +576,7 @@ panel:
 ```
 
 Tailscale Funnel replaces `X-Forwarded-For` with the visitor's address before it forwards a
-request, so the login rate limits count each visitor separately. Only the `tailscale` container
+request, so the rate limits count each visitor separately. Only the `tailscale` container
 and the backup container share the network with the bot, and the backup container never
 connects to it.
 

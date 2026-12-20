@@ -187,8 +187,9 @@ def clear_cookie(response: web.StreamResponse, name: str) -> None:
 
 def login_failed(failure: LoginFailure) -> web.Response:
     """Back to the login page with a fixed code. Nothing from the request goes into the URL
-    or the log."""
-    log.warning("Panel login failed: %s", failure.value)
+    or the log. Refusals by the rate limit are not logged, so a flood cannot fill the log."""
+    if failure is not LoginFailure.RATE_LIMITED:
+        log.warning("Panel login failed: %s", failure.value)
     response = web.Response(status=302, headers={"Location": f"/login?error={failure.value}"})
     clear_cookie(response, LOGIN_COOKIE)
     return response

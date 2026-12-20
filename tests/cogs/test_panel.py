@@ -710,6 +710,17 @@ async def test_login_rate_limit_per_address(client) -> None:
     assert login_failure(response) == "rate_limited"
 
 
+async def test_rate_limited_logins_are_not_logged(client, caplog) -> None:
+    caplog.set_level(logging.INFO)
+    for _ in range(10):
+        await client.get("/auth/callback", allow_redirects=False)
+    caplog.clear()
+    for _ in range(50):
+        response = await client.get("/auth/callback", allow_redirects=False)
+        assert login_failure(response) == "rate_limited"
+    assert not [r for r in caplog.records if r.name == "bot.cogs.panel.server"]
+
+
 async def test_login_rate_limit_behind_a_trusted_proxy(db) -> None:
     bot = FakeBot(db, panel_config(trusted_proxy=True))
     client = await make_client(build_app(bot))

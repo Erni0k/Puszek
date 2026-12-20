@@ -137,7 +137,7 @@ All are fixed in the commit "Add panel deployment and security review", with tes
 | --- | --- | --- |
 | P1 | Low | `/auth/login` and `/auth/callback` showed failures to the browser as raw JSON. They now send it to `/login?error=<code>`. The login page shows a fixed text for each known code and ignores anything else, so a link cannot put text on the page. |
 | P2 | Low | A missing file such as an old `/assets/*.js` got `index.html` with status 200. After an update the browser kept the old page and failed quietly. Missing files now answer 404, and `index.html` is sent with `Cache-Control: no-cache`. |
-| P3 | Low | Failed logins (a used state, no staff level) left no trace. Each one now logs `Panel login failed: <code>`, without user ID, address, code or token. |
+| P3 | Low | Failed logins (a used state, no staff level) left no trace. Each one now logs `Panel login failed: <code>`, without user ID, address, code or token. Refusals by the rate limit are not logged, so a flood from the internet cannot fill the log. |
 | P4 | Low | Expired sessions stayed in the database until the next login. The cog deletes them every hour, and `python -m bot.tools.panel_sessions --revoke-all` ends every session after a leak. |
 | P5 | Low | When the `panel_audit` entry could not be written after a change, the client got 500 although the change was saved. A retry could post an announcement twice. The error is now reported to `channels.bot_errors`, the `mod_log` post says the entry is missing, and the client gets the normal answer. |
 | P6 | Low | The login limit counted each IPv6 address on its own. A client with a /64 block could send unlimited attempts and fill the pending logins. IPv6 now counts per /64. |
@@ -163,7 +163,7 @@ codes are the same as before.
 | Input | Request bodies and parameters are checked by pydantic models that refuse unknown fields, with length limits. Bodies are capped at 64 KB. Errors name the field, never the value. |
 | Limits | 10 logins and 10 callbacks per minute per address (IPv6 per /64), 300 API requests per minute per address and 60 per session. |
 | Headers | CSP, HSTS, `nosniff`, `Referrer-Policy: no-referrer`, `frame-ancestors 'none'` and `no-store` on `/api` and `/auth`. No CORS headers, so other sites cannot read answers. |
-| Logs | No access log. Failed logins are logged by code. Unexpected errors carry an ID, with the traceback only in the bot's log. |
+| Logs | No access log. Failed logins are logged by code, except refusals by the rate limit. Unexpected errors carry an ID, with the traceback only in the bot's log. |
 | Deployment | The bot publishes no port on the host. Tailscale runs in userspace mode without `NET_ADMIN` or `/dev/net/tun`, with no capabilities and `no-new-privileges`, in a Compose profile that is off by default. The ACL allows Funnel for the panel's tag only. `tailscale.env` and `tailscale/` are kept out of git and of the image. |
 | Dependencies | `npm audit` reports nothing for the panel. |
 

@@ -51,11 +51,12 @@ value, so nothing from the request reaches the page.
 | `discord` | Discord refused the code or could not be reached |
 | `no_access` | the account has no staff role on the server, or is not on it |
 | `rate_limited` | more than 10 attempts in a minute from one address |
-| `unavailable` | the bot is not connected yet, the panel module is disabled or the login is not configured |
+| `unavailable` | the bot is not connected yet, the panel module is disabled, the login is not configured or too many logins are in progress |
 | `failed` | an unexpected error; it is reported to `channels.bot_errors` |
 
 The bot logs each failure as `Panel login failed: <code>`, with no user ID, address, code or
-token.
+token. Refusals by the rate limit (`rate_limited`) are not logged, so a flood cannot fill the
+log.
 
 ## Protection
 
@@ -66,7 +67,8 @@ token.
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. `/api` and `/auth` get
   `Cache-Control: no-store`.
 - **Rate limits.** 10 requests per minute per client address for `/auth/login` and for
-  `/auth/callback`, and 60 API requests per minute per session.
+  `/auth/callback`, 300 requests per minute per client address for `/api`, and 60 API
+  requests per minute per session. An IPv6 address counts with its whole /64 block.
 - **Module state.** `/module disable panel` makes every `/api` route except `/api/health`
   answer 503. The login routes send the browser to the login page with `unavailable`.
   The server keeps running until restart.

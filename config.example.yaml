@@ -222,7 +222,7 @@ panel:
   public_url: null             # e.g. "https://puszek.example.ts.net"; required when enabled
   session_hours: 8
   static_dir: "panel/dist"     # built frontend; not served when missing
-  # Take the client address for the login rate limits from client_ip_header. Tailscale
+  # Take the client address for the rate limits from client_ip_header. Tailscale
   # Funnel replaces X-Forwarded-For with the visitor's address, so behind Funnel set this to
   # true. Leave it false when clients can reach the port directly.
   trusted_proxy: false
