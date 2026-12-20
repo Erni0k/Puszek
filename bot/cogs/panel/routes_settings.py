@@ -6,8 +6,6 @@ The checks are the ones /config and /module use: both go through
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 import discord
@@ -33,14 +31,12 @@ from bot.cogs.panel.schemas import (
 from bot.cogs.panel.server import MODULE, PANEL, USER, PanelError, json_response, require_level
 from bot.core.administration import (
     LOG_CHANNEL_PERMISSIONS,
-    SettingConflictError,
     available_modules,
     change_module,
     change_setting,
     find_spec,
     reset_setting,
 )
-from bot.core.errors import UserFacingError
 from bot.core.modules import PROTECTED_MODULES
 from bot.core.permissions import StaffLevel, role_assignment_problem, staff_role_ids
 from bot.core.settings import SPECS, SettingSpec, SettingType, SettingValue
@@ -57,17 +53,6 @@ MAX_ID_DIGITS = 21
 SYNC_FAILED = (
     "The change is saved, but Discord did not update the command list. Retry to send it again."
 )
-
-
-@contextmanager
-def answered_as_json() -> Iterator[None]:
-    """Expected errors from the shared checks become JSON answers."""
-    try:
-        yield
-    except SettingConflictError as error:
-        raise PanelError(409, str(error)) from None
-    except UserFacingError as error:
-        raise PanelError(400, str(error)) from None
 
 
 async def read_body[T: BaseModel](request: web.Request, model: type[T]) -> T:
@@ -156,11 +141,10 @@ async def update_setting(request: web.Request) -> web.StreamResponse:
     bot = request.app[PANEL].bot
     actor = request[USER].member
     body = await read_body(request, SettingUpdateRequest)
-    with answered_as_json():
-        spec = find_spec(request.match_info["key"])
-        change = await change_setting(
-            bot, actor, spec.key, to_raw(spec, body.value), expected=from_api(spec, body.previous)
-        )
+    spec = find_spec(request.match_info["key"])
+    change = await change_setting(
+        bot, actor, spec.key, to_raw(spec, body.value), expected=from_api(spec, body.previous)
+    )
     await record_change(
         bot,
         actor,
@@ -177,9 +161,8 @@ async def delete_setting(request: web.Request) -> web.StreamResponse:
     bot = request.app[PANEL].bot
     actor = request[USER].member
     body = await read_body(request, SettingResetRequest)
-    with answered_as_json():
-        spec = find_spec(request.match_info["key"])
-        change = await reset_setting(bot, spec.key, expected=from_api(spec, body.previous))
+    spec = find_spec(request.match_info["key"])
+    change = await reset_setting(bot, spec.key, expected=from_api(spec, body.previous))
     if change is not None:
         await record_change(
             bot,
@@ -238,10 +221,9 @@ async def update_module(request: web.Request) -> web.StreamResponse:
     bot = request.app[PANEL].bot
     actor = request[USER].member
     body = await read_body(request, ModuleUpdateRequest)
-    with answered_as_json():
-        change = await change_module(
-            bot, actor, request.match_info["name"], body.enabled, protected=PANEL_PROTECTED_MODULES
-        )
+    change = await change_module(
+        bot, actor, request.match_info["name"], body.enabled, protected=PANEL_PROTECTED_MODULES
+    )
     if change.before != change.after:
         await record_change(
             bot,

@@ -36,6 +36,10 @@ class InvalidInputError(UserFacingError, ValueError):
     callers that parse untrusted data can catch it as one."""
 
 
+class NotAllowedError(UserFacingError):
+    """The actor may not do this to the target, e.g. a case about someone above them."""
+
+
 class ModuleDisabledError(UserFacingError):
     def __init__(self, module: str | None) -> None:
         super().__init__(f"The {module or 'requested'} module is disabled.")

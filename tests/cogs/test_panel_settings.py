@@ -316,6 +316,15 @@ async def test_invalid_body(client, bot, body) -> None:
     assert response.status == 400
 
 
+async def test_body_over_64_kb_is_refused(client, bot, db) -> None:
+    headers = await headers_for(client, bot)
+    body = json.dumps({"value": "x" * 70_000, "previous": None})
+    response = await client.put("/api/settings/messages.welcome", headers=headers, data=body)
+    assert response.status == 413
+    assert (await response.json())["error_id"] is None
+    assert await audit_rows(db) == []
+
+
 # Channels and roles
 
 

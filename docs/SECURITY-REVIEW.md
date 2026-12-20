@@ -11,6 +11,9 @@ is for that.
 Tickets, suggestions, tags and the starboard were removed on 2026-12-16. Findings M7, M8 and L1
 stay here as history.
 
+The web panel and its deployment through Tailscale Funnel were reviewed on 2026-12-20 on the
+branch `feat/panel-deploy`. See [Web panel review](#web-panel-review).
+
 ## Summary
 
 | Severity | Found | Fixed |
@@ -109,8 +112,81 @@ These were left as they are. Check them again when the setup changes.
 | Deletions of uncached messages are not logged. | Discord does not send their content. |
 | GitHub Actions are pinned to tags and base images have no digests. | Pin them to commit hashes and digests if the repository gets more maintainers. |
 | Published images get system updates only when a new image is built. | Rebuild at least once a month. |
-| With the web panel on, anyone on the internet can reach the login page through Tailscale Funnel. | Only Discord login with a staff role opens the API. Keep `panel.enabled: false` when nobody uses the panel. |
-| Behind Funnel without `panel.trusted_proxy`, all visitors share one login rate limit. | Turn on `trusted_proxy` once you have checked the header Funnel sends, see [Web panel](modules/panel.md#4-client-address-behind-the-proxy). |
+| With the web panel on, anyone on the internet can reach it through Tailscale Funnel. | Only a Discord login opens the API, and the staff level comes from `roles.board` and `roles.moderators` on every request. Losing the role ends all sessions. Funnel is allowed only for the tagged panel node. Keep `panel.enabled: false` and the `panel` profile off when nobody uses the panel. |
+| With `panel.trusted_proxy: true` the bot believes `X-Forwarded-For`. | Funnel replaces the header with the visitor's address. Inside Docker only the `tailscale` and `backup` containers can reach the port. Without Docker, keep it off if other users have accounts on the host. |
+| Someone with many addresses (or many /64 blocks) can fill the 1000 pending logins, and new logins fail for up to 10 minutes. | Open sessions and the Discord commands keep working. Disable the panel with `/module disable panel` during an attack. |
+| A stolen session cookie works for up to `panel.session_hours` (8). There is no idle timeout. | The cookie is HttpOnly, Secure and `__Host-`. Remove the person's staff role or run `python -m bot.tools.panel_sessions --revoke-all`. |
+| `tailscale/` on the host holds the panel node's key. | Whoever has it can run the node and receive the panel's traffic. Keep it at mode 700, owned by root. After a break-in, remove the node in the Tailscale admin console ([DEPLOYMENT.md](DEPLOYMENT.md#116-turning-it-off-and-removing-the-node)). |
+
+## Web panel review
+
+Scope: `bot/cogs/panel/`, `panel/`, the `tailscale` service in `docker-compose.yml`,
+`deploy/tailscale/serve.json` and `bot/tools/panel_sessions.py`. The review assumes that the
+panel is public on the internet, that a moderator account may be compromised and that members
+will rename themselves, channels and roles to attack it.
+
+It was done by reading the code, with tests (aiohttp test client, vitest with jsdom) for each
+finding, `docker compose config` for the Compose file and Tailscale's source code for the
+headers Funnel sends. Nobody has attacked a running panel yet: the checklist below is for that.
+
+### Findings
+
+All are fixed in the commit "Add panel deployment and security review", with tests.
+
+| # | Severity | Finding |
+| --- | --- | --- |
+| P1 | Low | `/auth/login` and `/auth/callback` showed failures to the browser as raw JSON. They now send it to `/login?error=<code>`. The login page shows a fixed text for each known code and ignores anything else, so a link cannot put text on the page. |
+| P2 | Low | A missing file such as an old `/assets/*.js` got `index.html` with status 200. After an update the browser kept the old page and failed quietly. Missing files now answer 404, and `index.html` is sent with `Cache-Control: no-cache`. |
+| P3 | Low | Failed logins (a used state, no staff level) left no trace. Each one now logs `Panel login failed: <code>`, without user ID, address, code or token. |
+| P4 | Low | Expired sessions stayed in the database until the next login. The cog deletes them every hour, and `python -m bot.tools.panel_sessions --revoke-all` ends every session after a leak. |
+| P5 | Low | When the `panel_audit` entry could not be written after a change, the client got 500 although the change was saved. A retry could post an announcement twice. The error is now reported to `channels.bot_errors`, the `mod_log` post says the entry is missing, and the client gets the normal answer. |
+| P6 | Low | The login limit counted each IPv6 address on its own. A client with a /64 block could send unlimited attempts and fill the pending logins. IPv6 now counts per /64. |
+| P7 | Low | Requests with made-up session cookies had no limit before the database lookup. `/api` now allows 300 requests per minute per address. |
+| P8 | Low | The header Funnel sends was not known, so `panel.trusted_proxy` stayed off and all visitors shared one login limit. Funnel sets `X-Forwarded-For` to the visitor's address and replaces any value the visitor sent (`addProxyForwardedHeaders` in `ipn/ipnlocal/serve.go`). The deployment turns `trusted_proxy` on. |
+
+Also changed, without a security effect: the HTTP status of expected errors is set in one
+place, `error_middleware` in `bot/cogs/panel/server.py`. A stale setting answers 409, a
+refusal by the rules about who may act on whom (`NotAllowedError`) answers 403, any other
+`UserFacingError` answers 400. The routes no longer convert errors themselves, and the status
+codes are the same as before.
+
+### Result per area
+
+| Area | Result |
+| --- | --- |
+| Login | OAuth2 code flow with PKCE (S256) and the `identify` scope only. The `state` works once, expires after 10 minutes and is bound to a cookie in the browser that started the login. The Discord token is used once and dropped. |
+| Access | Every `/api` route except `/api/health` needs a session and checks the staff level from the roles on each request. A test calls every route without a session. Levels for events and announcements come from the commands' own checks. |
+| Sessions | Only SHA-256 hashes are stored. The `__Host-` cookie is HttpOnly, Secure and SameSite=Lax. Sessions last 8 hours, at most 5 per person. A login replaces the browser's old session, and losing the staff role ends them all. |
+| CSRF | Changes need the CSRF token of the same session, the panel's `Origin` and a JSON body. |
+| XSS | React renders Discord data as text. ESLint refuses `dangerouslySetInnerHTML`, `innerHTML` and `document.write`. Links go only to `https://discord.com/` and avatars only to the Discord CDN. The CSP has no `unsafe-inline` and no outside scripts. |
+| IDs in requests | Cases, events, announcements and logs are filtered by the home server. Channel and role IDs are looked up on the home server. Setting keys and module names come from fixed lists. Logs show only channels the person can read on Discord. |
+| Input | Request bodies and parameters are checked by pydantic models that refuse unknown fields, with length limits. Bodies are capped at 64 KB. Errors name the field, never the value. |
+| Limits | 10 logins and 10 callbacks per minute per address (IPv6 per /64), 300 API requests per minute per address and 60 per session. |
+| Headers | CSP, HSTS, `nosniff`, `Referrer-Policy: no-referrer`, `frame-ancestors 'none'` and `no-store` on `/api` and `/auth`. No CORS headers, so other sites cannot read answers. |
+| Logs | No access log. Failed logins are logged by code. Unexpected errors carry an ID, with the traceback only in the bot's log. |
+| Deployment | The bot publishes no port on the host. Tailscale runs in userspace mode without `NET_ADMIN` or `/dev/net/tun`, with no capabilities and `no-new-privileges`, in a Compose profile that is off by default. The ACL allows Funnel for the panel's tag only. `tailscale.env` and `tailscale/` are kept out of git and of the image. |
+| Dependencies | `npm audit` reports nothing for the panel. |
+
+### Checklist results
+
+The checklist below was run as far as it can be without a test server and a running Tailscale
+node. "Test" names the test that covers the point.
+
+| Point | Result | How it was checked |
+| --- | --- | --- |
+| Member login | pass | `test_non_staff_cannot_log_in`, `test_login_redirects_to_discord_with_pkce` (scope `identify`), `test_refused_login_is_logged_without_the_account`. The Discord consent page was not opened. |
+| Repeated state | pass | `test_state_works_only_once`, `test_state_is_bound_to_the_browser`, `test_state_expires_after_ten_minutes`, `test_cancelled_login_uses_up_the_state`, `test_unknown_state_is_refused_without_calling_discord`. |
+| Error text in the login address | pass | `test_failed_login_goes_to_the_login_page_with_a_fixed_code`, `LoginPage.test.tsx`, "ignores an error text in the login address" in `App.test.tsx`. |
+| CSRF | pass | `test_changes_need_csrf_origin_and_json`, `test_csrf_token_of_another_session`, `test_edit_reason_needs_csrf`, `test_create_event_needs_the_csrf_token`. |
+| XSS through a nickname, channel and role named `<img src=x onerror=alert(1)>` | pass | `xss.test.tsx` (nickname in the header, channel and role in the settings lists), `App.test.tsx`, `SettingsPage.test.tsx`, `LogsPage.test.tsx`, `CasesPage.test.tsx`, ESLint rules. Checked in jsdom, not in a real browser. |
+| Changed IDs | pass | `test_cases_of_another_server_are_hidden`, `test_events_of_another_server_are_refused`, `test_get_case`, `test_unknown_event`, `test_protected_and_unknown_modules`, `test_invalid_values_are_refused`, `test_logs_show_only_channels_the_person_can_see`, `test_member_who_cannot_post_in_the_channel_is_refused`. Announcements of another server: by reading `AnnouncementService.cancel`, which filters by the home server. |
+| Admin routes as moderator | pass | `test_moderator_cannot_change`, `test_moderators_cannot_use_announcements_or_attendance`, `test_admin_level`. |
+| Session after losing the role | pass | `test_removed_role_ends_every_session`, `test_member_who_left_loses_access`, `test_admin_level`. |
+| Limits | pass | `test_login_rate_limit_per_address`, `test_login_rate_limit_behind_a_trusted_proxy`, `test_ipv6_clients_share_a_limit_per_64`, `test_api_rate_limit_per_address`, `test_api_rate_limit_per_session`, `test_body_over_64_kb_is_refused`. |
+| Headers and CSP | pass | `test_security_headers`, `test_static_files` (also the 404 for a missing asset). Headers after Funnel were not checked. |
+| Secrets in the log | pass | `test_secrets_and_tokens_stay_out_of_the_logs` runs the server the cog starts, with a login, a logout and a refused login. |
+| Panel off | pass | `test_disabled_panel_opens_no_port`. `docker compose config` without the profile gives the same services as before (`puszek`, `backup`). |
+| Funnel and ACL | not run | Needs a tailnet. `X-Forwarded-For` was checked in Tailscale's source code, not on a running node. |
 
 ## Internal pentest checklist
 
@@ -204,11 +280,36 @@ Add a harmless test domain to `automod.blocked_domains`.
 
 ### Web panel
 
-- [ ] As member, log in to the panel. Discord asks only for `identify`, and the bot answers 403.
+Use the test bot's panel behind Funnel, opened from a device that is not in the tailnet.
+Rename a test member, a channel and a role to `<img src=x onerror=alert(1)>` first.
+
+- [ ] As member, log in to the panel. Discord asks only for `identify`, and the login page says
+      "Only moderators and the board can use the panel."
+- [ ] Open the callback URL a second time, in another browser and after 10 minutes. Each one
+      ends on the login page with an error, and no session cookie is set.
+- [ ] Change `error=` in the login page address to any text. The page shows nothing from it.
+- [ ] Send `POST /auth/logout` and a settings change without `X-CSRF-Token`, with the token of
+      another session, with another `Origin` and as form data. All are refused and nothing
+      changes.
+- [ ] Open the Status, Settings, Cases and Events pages with the renamed member, channel and
+      role. The names show as text, no image loads and no alert opens.
+- [ ] Change the IDs in requests: a case, event or announcement number from another server or
+      that does not exist, a channel or role ID from another server, an unknown setting key
+      or module. Each is refused.
+- [ ] As moderator, call admin routes (`PUT /api/settings/...`, `/api/announcements`). The bot
+      answers 403.
 - [ ] As moderator, log in, then remove the moderator role. The next request answers 403, and
-      the session is gone.
-- [ ] Open the callback URL a second time, and in another browser. Both are refused.
-- [ ] Send `POST /auth/logout` without `X-CSRF-Token`, with another `Origin` and as form data.
-      All are refused.
-- [ ] Search the bot's log for the client secret, `code=` and the session cookie.
-- [ ] With `panel.enabled: false`, nothing answers on `panel.port`.
+      all of that person's sessions are gone. As admin, lose the board role: the session
+      keeps only the moderator level.
+- [ ] Send 11 logins in a minute, 61 API requests in a minute with one session, and 301 with
+      made-up cookies. Each limit answers 429 or the login page with the rate limit text.
+- [ ] Send a body larger than 64 KB. The bot answers 413.
+- [ ] Check the headers of `/`, `/api/me` and `/auth/login`: `Content-Security-Policy` without
+      `unsafe-inline`, HSTS, `nosniff`, `Referrer-Policy: no-referrer`, and `no-store` on
+      `/api` and `/auth`. Open a missing `/assets/x.js`: 404.
+- [ ] Search the bot's log for the client secret, `code=`, the session cookie and member IDs
+      from failed logins.
+- [ ] With `panel.enabled: false`, nothing answers on `panel.port`. Without the `panel`
+      profile, `docker compose ps` shows no `tailscale` container.
+- [ ] In the Tailscale admin console, only the panel node has the `funnel` attribute, and it
+      cannot reach other devices in the tailnet.

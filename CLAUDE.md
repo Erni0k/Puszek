@@ -54,7 +54,8 @@ bot/
   db/base.py        SQLAlchemy Base, engine and session factory
   db/migrations/    Alembic environment; all revisions in versions/
   tools/            command-line tools: invite (invite link), bootstrap (log channels, roles),
-                    check_config (validates .env and config.yaml before migrations)
+                    check_config (validates .env and config.yaml before migrations),
+                    panel_sessions (ends web panel sessions)
   utils/            shared helpers (embeds.py: house-style embeds with escaping;
                     cards.py: replies built from layout components, same escaping;
                     secrets.py: secret detection and redaction;
@@ -64,6 +65,7 @@ tests/              pytest; cog tests in tests/cogs/, saved responses in tests/f
 panel/              web panel frontend (Vite, React, TypeScript); src/routes.ts lists the pages,
                     src/api/client.ts is the only module that calls the bot
 backup/             backup container (SQLite copy, age encryption, rclone upload)
+deploy/tailscale/   Tailscale Serve and Funnel config for the web panel (Compose profile "panel")
 docs/               documentation site (MkDocs, mkdocs.yml), one page per module in modules/
 tools/              mkdocs_hooks.py: generates the command and setting lists from the code
 docs/SPEC.md        module list and priorities

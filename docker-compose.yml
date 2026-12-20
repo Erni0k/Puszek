@@ -21,10 +21,36 @@ services:
     # A leak or a flood must not take the whole host down.
     mem_limit: 512m
     pids_limit: 100
-    # No ports: the bot only makes outbound connections to Discord. For the web panel
-    # (docs/modules/panel.md) set panel.host to 0.0.0.0 and publish it on loopback only:
-    # ports:
-    #   - "127.0.0.1:8080:8080"
+    # No ports on the host: the bot makes only outbound connections. With the web panel
+    # (profile "panel", docs/DEPLOYMENT.md) it listens on 8080 inside the Compose network,
+    # and only the tailscale service forwards to it.
+
+  # Web panel through Tailscale Funnel. Started only with "docker compose --profile panel".
+  tailscale:
+    image: tailscale/tailscale:v1.106.6
+    profiles: [panel]
+    restart: unless-stopped
+    # TS_AUTHKEY: an auth key with the tag the ACL allows Funnel for (tailscale.env.example).
+    env_file: tailscale.env
+    environment:
+      TS_HOSTNAME: puszek
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_AUTH_ONCE: "true"
+      # Userspace networking: no NET_ADMIN and no /dev/net/tun.
+      TS_USERSPACE: "true"
+    volumes:
+      - ./tailscale:/var/lib/tailscale
+      # A directory, so changes to serve.json are picked up.
+      - ./deploy/tailscale:/config:ro
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 100
+    depends_on:
+      - puszek
 
   backup:
     image: ghcr.io/erni0k/puszek-backup:${PUSZEK_TAG:-latest}
