@@ -4,6 +4,9 @@ import { hasLevel } from "./levels";
 import { StatusPage } from "./pages/StatusPage";
 import { ModulesPage } from "./pages/ModulesPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { CasesPage } from "./pages/CasesPage";
+import { LogsPage } from "./pages/LogsPage";
+import { StatsPage } from "./pages/StatsPage";
 
 export interface PanelRoute {
   path: string;
@@ -18,6 +21,10 @@ export const PANEL_ROUTES: readonly PanelRoute[] = [
   // Settings and modules
   { path: "settings", label: "Settings", level: "moderator", Page: SettingsPage },
   { path: "modules", label: "Modules", level: "moderator", Page: ModulesPage },
+  // Cases, logs and statistics
+  { path: "cases", label: "Cases", level: "moderator", Page: CasesPage },
+  { path: "logs", label: "Logs", level: "moderator", Page: LogsPage },
+  { path: "stats", label: "Statistics", level: "moderator", Page: StatsPage },
 ];
 
 export function routesFor(routes: readonly PanelRoute[], level: Level): PanelRoute[] {

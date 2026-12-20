@@ -116,8 +116,8 @@ async def test_panel_routes_need_a_login() -> None:
     try:
         for method, path in protected:
             headers = {"Origin": PANEL_ORIGIN, "Content-Type": "application/json"}
-            # Fill in path parameters such as {key}.
-            url = re.sub(r"\{[^}]+\}", "x", path)
+            # A sample value for each placeholder, e.g. /api/cases/{case_id} -> /api/cases/1
+            url = re.sub(r"\{[^}]+\}", "1", path)
             response = await client.request(method, url, headers=headers, data="{}")
             assert response.status == 401, f"{method} {path}"
     finally:

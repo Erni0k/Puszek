@@ -403,6 +403,7 @@ def static_handler(root: Path) -> Handler:
 
 def create_app(bot: PuszekBot) -> web.Application:
     # Route modules import this one, so they are imported here.
+    from bot.cogs.panel.routes_moderation import add_moderation_routes
     from bot.cogs.panel.routes_settings import add_routes as add_settings_routes
 
     app = web.Application(
@@ -418,6 +419,7 @@ def create_app(bot: PuszekBot) -> web.Application:
     app.router.add_get("/auth/callback", callback)
     app.router.add_post("/auth/logout", logout)
     add_settings_routes(app)
+    add_moderation_routes(app)
     static_dir = state.config.static_dir
     if static_dir.is_dir():
         app.router.add_get("/{tail:.*}", static_handler(static_dir))
